@@ -1,3 +1,7 @@
+仅提供sing-box相关基础配置
+
+
+
 # Box4Magisk/KernelSU/APatch
 
 [中文](README_zh.md)
