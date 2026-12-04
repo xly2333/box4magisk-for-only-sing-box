@@ -4,6 +4,9 @@
 SHA-256：`0a419157fb62b10f9d58667c493a7b9af99557a1d0e823e6d7328eda6b5279b3`
 大小：25,927,836 字节（52 个条目，CRC 通过）
 
+下载（GitHub 发布资产，已回下载校验哈希一致）：
+<https://github.com/xly2333/box4magisk-for-only-sing-box/releases/download/sb1.15a13/box4_v5.2pre-sb1.15a13.zip>
+
 ## 这版做了什么
 
 在上一版 Box4（WebUI 生命周期修复 + 内置 ATP 日志修复）基础上：
