@@ -6,6 +6,10 @@ SHA-256：`4dd4814d3f275b1a21033e47e05d6bf71cc59e5361f293cc23ebee13c41a5ca2`
 
 上一版（内核 alpha.13）：`box4_v5.2pre-sb1.15a13.zip`，SHA-256 `0a419157fb62b10f9d58667c493a7b9af99557a1d0e823e6d7328eda6b5279b3`。
 
+远端存档（分支 `feat/sing-box-1.15-bundled`）：
+<https://github.com/xly2333/box4magisk-for-only-sing-box/releases/download/sb1.15a16/box4_v5.2pre-sb1.15a16.zip>
+（已回下载校验，SHA-256 与上方一致）
+
 ## 与上一版的区别
 
 只换了内核，配置与安装逻辑保持不变。
