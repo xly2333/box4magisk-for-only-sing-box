@@ -11,12 +11,12 @@ import tempfile
 import zipfile
 
 ROOT = pathlib.Path(__file__).resolve().parent.parent
-ZIP = ROOT / "box4-sb115/box4_v5.2pre-sb1.15a13.zip"
+ZIP = pathlib.Path(sys.argv[1]) if len(sys.argv) > 1 else ROOT / "box4-sb115/box4_v5.2pre-sb1.15a13.zip"
 SH = pathlib.Path(r"C:\Users\Administrator\tools\mingit\usr\bin\sh.exe")
 
 MIGRATED_SHA = "042e6d8300fc92db161ecc8003c30119654dee84a86a0fbadd766ba0c1e38aa3"
 LEGACY_SHA = "54cb34a2911f8740c62db5d828ca3a98b3e8010219d5812ff1c854d2a388fef1"
-CORE_SHA = "b3a2f0c6921234a3671f833441450f4b0b121e0e39cf227f02fe50e3cba8d600"
+CORE_SHA = sys.argv[2] if len(sys.argv) > 2 else "b3a2f0c6921234a3671f833441450f4b0b121e0e39cf227f02fe50e3cba8d600"
 
 STUBS = """#!/bin/sh
 ui_print() { echo "ui_print: $*"; }

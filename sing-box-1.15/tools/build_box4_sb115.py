@@ -1,13 +1,13 @@
-"""Build the Box4 module variant that bundles sing-box 1.15.0-alpha.13 (arm64).
+"""Build a Box4 module variant that bundles a given sing-box arm64 core.
 
 Inputs (read-only):
   * box4-core-handoff-20261120/packages/box4_v5.2pre.zip  (patched Box4 module)
   * core-adapt-work/config-migrated.json                  (1.15 DNS migration)
-  * C:/Users/Administrator/Downloads/64Gram Desktop/sing-box_v1.15.0-alpha.13-xireiki.1_android_arm64
+  * --core PATH / --core-sha256 / --label / --outdir
 
-Output:
-  * box4-sb115/box4_v5.2pre-sb1.15a13.zip
+Defaults reproduce the 1.15.0-alpha.13 build.
 """
+import argparse
 import hashlib
 import pathlib
 import zipfile
@@ -15,14 +15,13 @@ import zipfile
 ROOT = pathlib.Path(__file__).resolve().parent.parent
 SRC_ZIP = ROOT / "box4-core-handoff-20261120/packages/box4_v5.2pre.zip"
 MIGRATED = ROOT / "core-adapt-work/config-migrated.json"
-CORE = pathlib.Path(
+DEFAULT_CORE = pathlib.Path(
     r"C:\Users\Administrator\Downloads\64Gram Desktop"
     r"\sing-box_v1.15.0-alpha.13-xireiki.1_android_arm64"
 )
-OUT_DIR = ROOT / "box4-sb115"
-OUT_ZIP = OUT_DIR / "box4_v5.2pre-sb1.15a13.zip"
-
-CORE_SHA256 = "b3a2f0c6921234a3671f833441450f4b0b121e0e39cf227f02fe50e3cba8d600"
+DEFAULT_SHA = "b3a2f0c6921234a3671f833441450f4b0b121e0e39cf227f02fe50e3cba8d600"
+DEFAULT_LABEL = "sb1.15a13"
+DEFAULT_OUT = "box4-sb115"
 
 CUSTOMIZE_OLD = """  awk '!x[$0]++' $MODPATH/box/scripts/box.config > /data/adb/box/scripts/box.config
 
@@ -90,16 +89,31 @@ def patch(text, old, new, label):
     return text.replace(old, new)
 
 
+def parse_args():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--core", type=pathlib.Path, default=DEFAULT_CORE)
+    parser.add_argument("--core-sha256", default=DEFAULT_SHA)
+    parser.add_argument("--label", default=DEFAULT_LABEL,
+                        help="suffix used in module version and ZIP name")
+    parser.add_argument("--core-version", default="1.15.0-alpha.13",
+                        help="version text shown in module.prop description")
+    parser.add_argument("--outdir", default=DEFAULT_OUT)
+    return parser.parse_args()
+
+
 def main():
-    core_bytes = CORE.read_bytes()
+    args = parse_args()
+    core_bytes = args.core.read_bytes()
     digest = hashlib.sha256(core_bytes).hexdigest()
-    if digest != CORE_SHA256:
+    if digest != args.core_sha256:
         raise SystemExit(f"core hash mismatch: {digest}")
     migrated = MIGRATED.read_bytes()
 
-    OUT_DIR.mkdir(parents=True, exist_ok=True)
-    if OUT_ZIP.exists():
-        OUT_ZIP.unlink()
+    out_dir = ROOT / args.outdir
+    out_zip = out_dir / f"box4_v5.2pre-{args.label}.zip"
+    out_dir.mkdir(parents=True, exist_ok=True)
+    if out_zip.exists():
+        out_zip.unlink()
 
     with zipfile.ZipFile(SRC_ZIP) as src:
         original = {info.filename: (info, src.read(info)) for info in src.infolist()}
@@ -115,11 +129,12 @@ def main():
         customize_text = patch(customize_text, CUSTOMIZE_OLD, CUSTOMIZE_NEW, "customize.sh upgrade path")
 
         prop_text = original["module.prop"][1].decode("utf-8")
-        prop_text = patch(prop_text, "version=v5.2pre", "version=v5.2pre-sb1.15a13", "module.prop version")
+        prop_text = patch(prop_text, "version=v5.2pre", f"version=v5.2pre-{args.label}", "module.prop version")
         prop_text = patch(
             prop_text,
             "description=Use sing-box, clash, v2ray, xray tunnel proxy on Android devices.",
-            "description=Use sing-box, clash, v2ray, xray tunnel proxy on Android devices. Bundled sing-box 1.15.0-alpha.13 arm64 core.",
+            "description=Use sing-box, clash, v2ray, xray tunnel proxy on Android devices."
+            f" Bundled sing-box {args.core_version} arm64 core.",
             "module.prop description",
         )
 
@@ -130,7 +145,7 @@ def main():
             "module.prop": prop_text.encode("utf-8"),
         }
 
-        with zipfile.ZipFile(OUT_ZIP, "w", zipfile.ZIP_DEFLATED, compresslevel=9) as out:
+        with zipfile.ZipFile(out_zip, "w", zipfile.ZIP_DEFLATED, compresslevel=9) as out:
             for info in src.infolist():
                 data = replacements.get(info.filename, original[info.filename][1])
                 if info.filename == config_key:
@@ -150,8 +165,8 @@ def main():
                 new_info.compress_type = zipfile.ZIP_DEFLATED
                 out.writestr(new_info, data)
 
-    size = OUT_ZIP.stat().st_size
-    print(f"wrote {OUT_ZIP} ({size:,} bytes)")
+    size = out_zip.stat().st_size
+    print(f"wrote {out_zip} ({size:,} bytes)")
     print(f"core sha256 {digest}")
 
 
