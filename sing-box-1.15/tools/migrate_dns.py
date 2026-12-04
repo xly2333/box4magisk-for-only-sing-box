@@ -95,6 +95,26 @@ PAIRS = [
 """,
         "",
     ),
+    # 1.15: TUN no longer takes a stack option; sing-tun ships its own stack.
+    (
+        """//      "stack": "system",
+""",
+        "",
+    ),
+    # 1.15 cache write buffering is on by default but auto-flush is not;
+    # without a flush interval an abrupt kill loses up to 1MB of cache.
+    (
+        """    "cache_file": {
+      "enabled": true,
+      "store_fakeip": true
+    },""",
+        """    "cache_file": {
+      "enabled": true,
+      "store_fakeip": true,
+      "store_dns": true,
+      "flush_interval": "1m"
+    },""",
+    ),
 ]
 
 
