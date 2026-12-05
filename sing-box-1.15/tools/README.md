@@ -1,20 +1,28 @@
-# 工具说明
+# Box4 sing-box r2 toolchain
 
-这些脚本是构建 `dist/box4_v5.2pre-sb1.15a13.zip` 时实际使用的版本，保留供复现与审计。
+The `sb1.15a15-r2` release embeds the Android ARM64 build that matches the desktop sing-box 1.15.0-alpha.15-xireiki.1 binary. `sb1.15a16-r2` is a separately labelled newer build. Their ZIPs are GitHub release assets; the original release assets/tags remain unchanged.
 
-| 脚本 | 作用 |
-|---|---|
-| `migrate_dns.py` | 把 Box4 默认 `box/sing-box/config.json` 从旧 DNS 服务器写法迁移到 sing-box 1.15 格式（https / fakeip / predefined / default_domain_resolver，删除 `dns.fakeip` 与 `independent_cache`）。 |
-| `build_box4_sb115.py` | 以 `box4_v5.2pre.zip` 为基线，替换配置与两个脚本、写入 `box/bin/sing-box` 与 `config.json.legacy`、更新 `module.prop`，产出最终 ZIP。 |
-| `sandbox_test.py` | 用 MinGit 的 `sh` 在临时假 `/data/adb` 目录里跑安装器：全新安装、升级（默认配置未改/已改）、其他核心与用户配置保留、核心优先级。 |
-| `box4_zip_qa.py` | 只读 ZIP 验收：CRC、路径穿越、模块元数据、安装入口、webroot 引用、ATP 脚本指纹、私有内容。 |
-| `make_sums.py` | 生成交付目录的 `SHA256SUMS.txt`。 |
+## r2 installer changes
 
-## 依赖的外部输入
+- Build input paths and SHA-256 are explicit; builder checks ELF64 little-endian AArch64, rejects an existing output, writes deterministically, and validates generated scripts with `sh -n`.
+- Installer preflight checks arm64 and refuses a running sing-box process before extracting/updating. Stop ATP first, then the service, and keep Box4/ATP stopped during installation.
+- New core/config/service payloads are staged before install. Previous core, config, user `box.config`, replaced `.new` template (when applicable), and scripts are kept in `.previous` backups; same-directory renames are per-file, not a global power-loss transaction.
+- Default JSON is migrated only if byte-identical to the previous template. Custom JSON remains untouched and gets the new template in `config.json.new`.
+- User `box.config` shell text is appended after defaults without line de-duplication, retaining control flow and later overrides.
+- `verify_tun_example.py` extracts the commented TUN inbound and checks it against a passed sing-box executable with isolated temporary config.
 
-- 基线模块：`box4_v5.2pre.zip`（上一轮 WebUI 生命周期修复 + ATP 日志修复版），SHA-256 `22b3553f602b4f6f53fb0ecc4c8a11b062ac2885d9a481ca429c509b4f1dd32a`。
-- Android 内核：`sing-box_v1.15.0-alpha.13-xireiki.1_android_arm64`，SHA-256 `b3a2f0c6921234a3671f833441450f4b0b121e0e39cf227f02fe50e3cba8d600`，来自 <https://github.com/jasmoli/sing-box/releases> 同名资产。仓库不重复存放该二进制，它已包含在 `dist/` 的 ZIP 内。
+## Re-run checks
 
-## 路径假设
+From the workspace root, for the desktop-matching alpha15 package:
 
-脚本里的输入输出路径写死为构建机上的工作目录（Windows）。换机器时修改各脚本顶部的常量即可；`sandbox_test.py` 还需要 MinGit 的 `sh.exe`。
+```cmd
+"C:\Users\Administrator\tools\Python312\python.exe" -I "core-adapt-tools\sandbox_test.py" "box4-sb115a15-r2\box4_v5.2pre-sb1.15a15-r2.zip" 95a5bcfa3d4d1e526e1f8bae4fa0f33ccac10d0d6882742ab130359e34a90599
+"C:\Users\Administrator\tools\Python312\python.exe" -I "box4-core-handoff-20261120\tests\box4_zip_qa.py" --approve "box/sing-box/config.json=8eee6fde19f9cc15a1ca75590bf84188031a67f74cca768e424e0e3d02673a96" "box4-sb115a15-r2\box4_v5.2pre-sb1.15a15-r2.zip"
+"C:\Users\Administrator\tools\Python312\python.exe" -I "core-adapt-tools\verify_tun_example.py" --config "core-adapt-work\config-migrated.json" --sing-box "%USERPROFILE%\Desktop\sing-box_v1.14.1-xireiki.1_windows_amd64\sing-box.exe"
+```
+
+The Android ZIPs and checksums are retained outside the Git source directory and attached to their r2 GitHub releases.
+
+## Inputs and reproducibility
+
+The branch stores scripts and review notes, not the pinned upstream Box4 baseline ZIP or Android core binaries. To rebuild, obtain the baseline Box4 ZIP from the retained upstream source/hand-off, verify SHA-256 `22b3553f602b4f6f53fb0ecc4c8a11b062ac2885d9a481ca429c509b4f1dd32a`, then pass its path with `--baseline`. Download the exact Android assets listed in the release notes and verify their SHA-256 before passing `--core` and `--core-sha256`; pass the migrated config with `--config`. `installer_upgrade.sh` is embedded by the builder. These tools are currently tested with Python 3.12 and MinGit `sh.exe`; the documented machine paths are local examples, not portable defaults. Release SHA-256 values verify published ZIPs; a byte-for-byte rebuild outside the original workspace has not been demonstrated.

@@ -1,0 +1,9 @@
+# r2 release checksums
+
+`box4_v5.2pre-sb1.15a15-r2.zip`
+SHA-256: `51e7a9d8608e2ca334e4ef73de5a0f26a7eb80507d655c7c51aeefadffcebadb`
+Size: 26,778,271 bytes
+
+`box4_v5.2pre-sb1.15a16-r2.zip`
+SHA-256: `26c616179e93c47b89ba0a36ce5b58a89fd12a179c0523cbc9bca4ceee2d8d96`
+Size: 26,809,988 bytes

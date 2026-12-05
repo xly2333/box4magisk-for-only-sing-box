@@ -95,6 +95,13 @@ PAIRS = [
 """,
         "",
     ),
+    # Keep the optional TUN example valid when its comments are removed.
+    (
+        """//       ]
+//      "stack": "system",""",
+        """//       ],
+//      "stack": "system",""",
+    ),
     # 1.15: TUN no longer takes a stack option; sing-tun ships its own stack.
     (
         """//      "stack": "system",
