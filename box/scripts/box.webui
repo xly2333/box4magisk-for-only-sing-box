@@ -18,7 +18,8 @@ json_escape() {
         -e 's/\\/\\\\/g' \
         -e 's/"/\\"/g' \
         -e 's/	/\\t/g' \
-        -e 's/\r/\\r/g'
+        -e 's/\r/\\r/g' \
+        -e ':a;N;$!ba;s/\n/\\n/g'
 }
 
 json_bool() {
@@ -357,6 +358,10 @@ tproxy_running() {
     case "$PROXY_MODE" in
         2)
             chain_exists iptables nat PROXY_PREROUTING
+            return $?
+            ;;
+        3)
+            service_running
             return $?
             ;;
         *)

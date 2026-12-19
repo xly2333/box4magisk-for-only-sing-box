@@ -1,40 +1,50 @@
 #!/system/bin/sh
 
 events=$1
-# monitor_dir=$2
-# monitor_file=$3
+scripts=$(realpath "$0")
+scripts_dir=$(dirname "${scripts}")
 
-scripts=$(realpath $0)
-scripts_dir=$(dirname ${scripts})
-
-source ${scripts_dir}/box.config
+source "${scripts_dir}/box.config"
+[ -f "${scripts_dir}/tproxy.conf" ] && source "${scripts_dir}/tproxy.conf"
 
 export TZ=Asia/Shanghai
 
+if [ "${PROXY_MODE:-0}" = "3" ]; then
+    exit 0
+fi
+if ! iptables -w 100 -t mangle -L BYPASS_IP >/dev/null 2>&1 && ! iptables -w 100 -t nat -L BYPASS_IP >/dev/null 2>&1; then
+    exit 0
+fi
+
+add_rule_once() {
+    local bin="$1" tbl="$2" chain="$3" target_ip="$4"
+    "${bin}" -w 100 -t "${tbl}" -L "${chain}" >/dev/null 2>&1 || return 1
+    local inserted=1
+    if ! "${bin}" -w 100 -t "${tbl}" -C "${chain}" -d "${target_ip}" -p udp ! --dport 53 -j ACCEPT 2>/dev/null; then
+        "${bin}" -w 100 -t "${tbl}" -A "${chain}" -d "${target_ip}" -p udp ! --dport 53 -j ACCEPT && inserted=0
+    fi
+    if ! "${bin}" -w 100 -t "${tbl}" -C "${chain}" -d "${target_ip}" ! -p udp -j ACCEPT 2>/dev/null; then
+        "${bin}" -w 100 -t "${tbl}" -A "${chain}" -d "${target_ip}" ! -p udp -j ACCEPT && inserted=0
+    fi
+    return ${inserted}
+}
+
 rules_add() {
-    ip -4 a | awk '/inet/ {print $2}' | grep -vE "^127.0.0.1" | while read -r local_ipv4; do
-        iptables -w 100 -t mangle -A BYPASS_IP -d $local_ipv4 -p udp ! --dport 53 -j ACCEPT
-        iptables -w 100 -t mangle -A BYPASS_IP -d $local_ipv4 ! -p udp -j ACCEPT
-        rv1=$?
-        iptables -w 100 -t nat -A BYPASS_IP -d $local_ipv4 -p udp ! --dport 53 -j ACCEPT
-        iptables -w 100 -t nat -A BYPASS_IP -d $local_ipv4 ! -p udp -j ACCEPT
-        rv2=$?
-        ([ $rv1 = "0" ] || [ $rv2 = "0" ]) && echo "$(date +"%Y-%m-%d %H:%M:%S") [Info]: local ip is $local_ipv4, anti-loopback rule has been inserted" >> ${run_path}/run.log 2>> ${run_path}/run_error.log
+    ip -4 a | awk '/inet / {print $2}' | grep -vE "^127\.0\.0\.1" | while read -r local_ipv4; do
+        add_rule_once iptables mangle BYPASS_IP "$local_ipv4"; rv1=$?
+        add_rule_once iptables nat BYPASS_IP "$local_ipv4"; rv2=$?
+        ([ "$rv1" = "0" ] || [ "$rv2" = "0" ]) && echo "$(date +"%Y-%m-%d %H:%M:%S") [Info]: local ip is $local_ipv4, anti-loopback rule has been inserted" >> "${run_path}/run.log" 2>> "${run_path}/run_error.log"
     done
 
-    ip -6 a | awk '/inet6/ {print $2}' | grep -vE "^fe80|^::1" | while read -r local_ipv6; do
-        ip6tables -w 100 -t mangle -A BYPASS_IP6 -d $local_ipv6 -p udp ! --dport 53 -j ACCEPT
-        ip6tables -w 100 -t mangle -A BYPASS_IP6 -d $local_ipv6 ! -p udp -j ACCEPT
-        rv1=$?
-        ip6tables -w 100 -t nat -A BYPASS_IP6 -d $local_ipv6 -p udp ! --dport 53 -j ACCEPT
-        ip6tables -w 100 -t nat -A BYPASS_IP6 -d $local_ipv6 ! -p udp -j ACCEPT
-        rv2=$?
-        ([ $rv1 = "0" ] || [ $rv2 = "0" ]) && echo "$(date +"%Y-%m-%d %H:%M:%S") [Info]: local ip is $local_ipv6, anti-loopback rule has been inserted" >> ${run_path}/run.log 2>> ${run_path}/run_error.log
+    ip -6 a | awk '/inet6 / {print $2}' | grep -vE "^fe80|^::1" | while read -r local_ipv6; do
+        add_rule_once ip6tables mangle BYPASS_IP6 "$local_ipv6"; rv1=$?
+        add_rule_once ip6tables nat BYPASS_IP6 "$local_ipv6"; rv2=$?
+        ([ "$rv1" = "0" ] || [ "$rv2" = "0" ]) && echo "$(date +"%Y-%m-%d %H:%M:%S") [Info]: local ip is $local_ipv6, anti-loopback rule has been inserted" >> "${run_path}/run.log" 2>> "${run_path}/run_error.log"
     done
 }
 
-mkdir -p ${run_path}
+mkdir -p "${run_path}"
 
-if [ $events = "w" ]; then
+if [ "$events" = "w" ]; then
     rules_add
 fi

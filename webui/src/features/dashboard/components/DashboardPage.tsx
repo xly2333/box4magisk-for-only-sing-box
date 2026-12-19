@@ -10,6 +10,7 @@ const PROXY_MODE_OPTIONS = [
   { l: '自动', v: '0' },
   { l: 'TPROXY', v: '1' },
   { l: 'REDIRECT', v: '2' },
+  { l: 'CORE (eBPF/TUN)', v: '3' },
 ];
 
 const BIN_NAME_OPTIONS = ['sing-box', 'clash', 'mihomo', 'xray', 'v2ray', 'hysteria'];
@@ -20,6 +21,8 @@ const formatProxyMode = (value: unknown) => {
       return 'TPROXY';
     case '2':
       return 'REDIRECT';
+    case '3':
+      return 'CORE';
     default:
       return 'AUTO';
   }

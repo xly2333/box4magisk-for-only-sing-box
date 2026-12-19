@@ -1878,22 +1878,37 @@ main() {
     init_tmpdir
     init_kernel_config_cache
 
-    detect_proxy_mode
+    has_residual_tproxy() {
+        [ -f "${CONFIG_DIR:-/data/adb/box/scripts}/runtime_tproxy.conf" ] || iptables -w 100 -t mangle -L PROXY_PREROUTING >/dev/null 2>&1 || iptables -w 100 -t nat -L PROXY_PREROUTING >/dev/null 2>&1
+    }
 
     case "$MAIN_CMD" in
         start)
+            if [ "$PROXY_MODE" != "0" ] && [ "$PROXY_MODE" != "1" ] && [ "$PROXY_MODE" != "2" ] && has_residual_tproxy; then
+                log Info "Core mode active: cleaning residual TPROXY/REDIRECT rules from previous mode..."
+                stop_proxy
+                call_func post_stop_hook
+            fi
+            detect_proxy_mode
             call_func pre_start_hook
             start_proxy
             ;;
         stop)
-            stop_proxy
-            call_func post_stop_hook
+            if [ "$PROXY_MODE" = "0" ] || [ "$PROXY_MODE" = "1" ] || [ "$PROXY_MODE" = "2" ] || has_residual_tproxy; then
+                stop_proxy
+                call_func post_stop_hook
+            else
+                log Debug "Using Core mode (no active TPROXY/REDIRECT chains to clean)"
+            fi
             ;;
         restart)
-            log Info "Restarting proxy..."
-            stop_proxy
-            call_func post_stop_hook
-            sleep 2
+            if [ "$PROXY_MODE" = "0" ] || [ "$PROXY_MODE" = "1" ] || [ "$PROXY_MODE" = "2" ] || has_residual_tproxy; then
+                log Info "Stopping active transparent proxy rules before restart..."
+                stop_proxy
+                call_func post_stop_hook
+                sleep 1
+            fi
+            detect_proxy_mode
             call_func pre_start_hook
             start_proxy
             log Info "Proxy restarted"

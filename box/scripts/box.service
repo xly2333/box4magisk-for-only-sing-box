@@ -17,6 +17,9 @@ mkdir -p ${box_path}/${bin_name}
 # ${box_path}/bin/yq -o=json -i "(.inbounds[] | select(.type == \"tproxy\") | .listen_port) = ${tproxy_port}" ${box_path}/sing-box/config.json
 
 find ${box_path} -mtime +3 -type f -name "*.log" | xargs rm -f
+if [ -f "${box_path}/${bin_name}/${bin_name}.log" ] && [ "$(wc -c < "${box_path}/${bin_name}/${bin_name}.log" 2>/dev/null || echo 0)" -gt 2097152 ]; then
+    tail -n 500 "${box_path}/${bin_name}/${bin_name}.log" > "${box_path}/${bin_name}/${bin_name}.log.tmp" 2>/dev/null && cat "${box_path}/${bin_name}/${bin_name}.log.tmp" > "${box_path}/${bin_name}/${bin_name}.log" && rm -f "${box_path}/${bin_name}/${bin_name}.log.tmp"
+fi
 
 log() {
     local level="$1"
@@ -70,6 +73,9 @@ restore_private_dns() {
 }
 
 oneplus_a16_fix() {
+    if ! iptables -t filter -L fw_OUTPUT_oplus_dns >> /dev/null 2>&1; then
+        return 0
+    fi
     iptables -t filter -F fw_INPUT >> /dev/null 2>&1
     iptables -t filter -F fw_OUTPUT >> /dev/null 2>&1
     iptables -t filter -F fw_OUTPUT_oplus_dns >> /dev/null 2>&1
@@ -82,10 +88,10 @@ oneplus_a16_fix() {
 ping_fix() {
     case "$1" in
         enable)
-            iptables -t nat -A OUTPUT -d "$fake_ip_range_v4" -p icmp -j DNAT --to-destination 127.0.0.1
-            iptables -t nat -A PREROUTING -d "$fake_ip_range_v4" -p icmp -j DNAT --to-destination 127.0.0.1
-            ip6tables -t nat -A OUTPUT -d "$fake_ip_range_v6" -p icmp -j DNAT --to-destination ::1
-            ip6tables -t nat -A PREROUTING -d "$fake_ip_range_v6" -p icmp -j DNAT --to-destination ::1
+            iptables -t nat -C OUTPUT -d "$fake_ip_range_v4" -p icmp -j DNAT --to-destination 127.0.0.1 2>/dev/null || iptables -t nat -A OUTPUT -d "$fake_ip_range_v4" -p icmp -j DNAT --to-destination 127.0.0.1
+            iptables -t nat -C PREROUTING -d "$fake_ip_range_v4" -p icmp -j DNAT --to-destination 127.0.0.1 2>/dev/null || iptables -t nat -A PREROUTING -d "$fake_ip_range_v4" -p icmp -j DNAT --to-destination 127.0.0.1
+            ip6tables -t nat -C OUTPUT -d "$fake_ip_range_v6" -p icmp -j DNAT --to-destination ::1 2>/dev/null || ip6tables -t nat -A OUTPUT -d "$fake_ip_range_v6" -p icmp -j DNAT --to-destination ::1
+            ip6tables -t nat -C PREROUTING -d "$fake_ip_range_v6" -p icmp -j DNAT --to-destination ::1 2>/dev/null || ip6tables -t nat -A PREROUTING -d "$fake_ip_range_v6" -p icmp -j DNAT --to-destination ::1
             log Info "ICMP redirection enabled for fake IP ranges (ping returns response, not necessarily valid)"
             ;;
         disable)
@@ -357,25 +363,25 @@ case "$1" in
     start)
         save_private_dns
         display_bin_status || start_service
-        [ $? = "0" ] && tun_forward_enable
+        [ $? = "0" ] && { ip link show "${tun_device:-tun0}" >/dev/null 2>&1 && tun_forward_enable || true; }; if grep -q "^PROXY_MODE=3" "${scripts_dir}/tproxy.conf" 2>/dev/null && { [ -f "${scripts_dir}/runtime_tproxy.conf" ] || iptables -w 100 -t mangle -L PROXY_PREROUTING >/dev/null 2>&1; }; then sh "${scripts_dir}/box.tproxy" stop >> /dev/null 2>&1 || true; fi
         oneplus_a16_fix
         ping_fix enable >> /dev/null 2>&1
         ;;
     stop)
         stop_service
-        tun_forward_disable
+        ip link show "${tun_device:-tun0}" >/dev/null 2>&1 && tun_forward_disable || true
         restore_private_dns
         ping_fix disable >> /dev/null 2>&1
         ;;
     restart)
         stop_service
-        tun_forward_disable
+        ip link show "${tun_device:-tun0}" >/dev/null 2>&1 && tun_forward_disable || true
         restore_private_dns
         ping_fix disable >> /dev/null 2>&1
         sleep 2
         save_private_dns
         start_service
-        [ $? = "0" ] && tun_forward_enable
+        [ $? = "0" ] && { ip link show "${tun_device:-tun0}" >/dev/null 2>&1 && tun_forward_enable || true; }; if grep -q "^PROXY_MODE=3" "${scripts_dir}/tproxy.conf" 2>/dev/null && { [ -f "${scripts_dir}/runtime_tproxy.conf" ] || iptables -w 100 -t mangle -L PROXY_PREROUTING >/dev/null 2>&1; }; then sh "${scripts_dir}/box.tproxy" stop >> /dev/null 2>&1 || true; fi
         oneplus_a16_fix
         ping_fix enable >> /dev/null 2>&1
         ;;
