@@ -2,6 +2,12 @@
 
 [English](README.md) | [中文](README_zh.md)
 
+> ### Fork Enhancements (`PROXY_MODE=3` Core/eBPF & HyperOS Hardening)
+> - **First-Class `PROXY_MODE=3` (`CORE` Mode for `ebpf-in` / `tun-in`)**: Added `CORE (eBPF/TUN)` directly to the WebUI dashboard selector and status probe (`service_running`); switching into or stopping in `PROXY_MODE=3` automatically cleans residual `:1536` `iptables` TPROXY/REDIRECT chains and `runtime_tproxy.conf` to prevent traffic blackholes.
+> - **Xiaomi HyperOS / AOSP Firewall Protection**: Guarded `oneplus_a16_fix()` with an `fw_OUTPUT_oplus_dns` chain check so non-OnePlus ROMs keep their native Android `netd` (`fw_INPUT` / `fw_OUTPUT`) per-app networking and battery-saver firewall rules intact.
+> - **Tailscale CGNAT Bypass Split**: Split `100.0.0.0/8` into `100.0.0.0/10` + `100.128.0.0/9` in `tproxy.conf` so Tailscale `100.64.0.0/10` traffic is not bypassed/swallowed.
+> - **Rule Deduplication & Log Cap**: `net.inotify` short-circuits in `PROXY_MODE=3` and checks `iptables -C` before inserting `BYPASS_IP` / `BYPASS_IP6` rules; `box.service` deduplicates `ping_fix` DNAT rules, skips `tun_forward` when `tun0` is absent, and caps active `<core>.log` files above 2 MiB.
+
 This project is a Magisk / KernelSU / APatch module designed to deploy various proxy cores on Android devices, including **clash**, **mihomo**, **sing-box**, **v2ray**, **xray**, and **hysteria**.
 
 Supported transparent proxy modes:
@@ -63,7 +69,7 @@ The following are the key options in `/data/adb/box/scripts/tproxy.conf`. Pay sp
 |---------------------------------|---------------------|-------------|
 | `CORE_USER_GROUP`               | `root:net_admin`    | User and group under which the proxy core runs. Advanced users can customize this (requires setcap support). **Must be consistent with the `box_user_group` variable in box.config** |
 | `PROXY_TCP_PORT` / `PROXY_UDP_PORT` | `1536`            | Transparent proxy listening port |
-| `PROXY_MODE`                    | `0`                 | Proxy mode: `0=auto` (TPROXY preferred), `1=TPROXY`, `2=REDIRECT`, `any other value` (only start the core to support native TUN) |
+| `PROXY_MODE`                    | `0`                 | Proxy mode: `0=auto` (TPROXY preferred), `1=TPROXY`, `2=REDIRECT`, `3=CORE` (core-managed `ebpf-in` / `tun-in`, auto-cleans residual TPROXY chains) |
 | `DNS_HIJACK_ENABLE`             | `1`                 | DNS hijacking (0=disable, 1=enable TPROXY, 2=enable REDIRECT; no need to change unless necessary) |
 | `DNS_PORT`                      | `1053`              | DNS listening port |
 | `MOBILE_INTERFACE`              | `rmnet_data+`       | Mobile data interface name |

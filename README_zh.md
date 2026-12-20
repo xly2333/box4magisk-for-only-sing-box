@@ -2,6 +2,12 @@
 
 [English](README.md) | [中文](README_zh.md)
 
+> ### Fork 增强特性（`PROXY_MODE=3` Core/eBPF 模式与小米 HyperOS 加固）
+> - **原生支持 `PROXY_MODE=3`（`CORE` 模式，适配 `sing-box` `ebpf-in` / `tun-in`）**：在模块 WebUI 面板新增 `CORE (eBPF/TUN)` 选项与运行状态联动；切入或停止 `PROXY_MODE=3` 时自动检测并清空残余 `:1536` `iptables` TPROXY/REDIRECT 链与 `runtime_tproxy.conf`，避免双重劫持断流。
+> - **小米澎湃 HyperOS / 类原生防火墙保护**：`oneplus_a16_fix()` 增加 `fw_OUTPUT_oplus_dns` 链存在性前置判断，避免在非一加机型上误清空 Android `netd` 原生 `fw_INPUT` / `fw_OUTPUT` 联网控制与省电防火墙规则。
+> - **Tailscale CGNAT 网段放行**：`tproxy.conf` 默认将 `100.0.0.0/8` 拆分为 `100.0.0.0/10` + `100.128.0.0/9`，避免误绕过/吞掉 Tailscale `100.64.0.0/10` 内网流量。
+> - **防环规则去重与日志限容**：`net.inotify` 在 `PROXY_MODE=3` 下直接短路，且插入 `BYPASS_IP` / `BYPASS_IP6` 前先执行 `iptables -C` 查重；`box.service` 对 `ping_fix` 查重、无 `tun0` 时跳过热点等待，并在活跃核心日志超过 2 MiB 时自动截断保留尾部 500 行。
+
 本项目是一个 Magisk / KernelSU / APatch 模块，用于在 Android 设备上部署多种代理核心，包括 **clash**、**mihomo**、**sing-box**、**v2ray**、**xray** 和 **hysteria**。
 
 支持的透明代理模式：
@@ -63,7 +69,7 @@
 |-------------------------|-----------------|------|
 | `CORE_USER_GROUP`         | `root:net_admin` | 代理核心运行的用户与用户组，高级用户可以自定义，需要 setcap 的支持，**请与 box.config 中的 `box_user_group` 变量值一致** |
 | `PROXY_TCP_PORT` / `PROXY_UDP_PORT` | `1536` | 透明代理监听端口 |
-| `PROXY_MODE`           | `0`         | 代理模式：`0=auto`（优先 TPROXY）、`1=TPROXY`、`2=REDIRECT`、`任意值`（仅启动核心，以支持原生 TUN） |
+| `PROXY_MODE`           | `0`         | 代理模式：`0=auto`（优先 TPROXY）、`1=TPROXY`、`2=REDIRECT`、`3=CORE`（由核心 `ebpf-in` / `tun-in` 接管，切换时自动清理残余 TPROXY 链） |
 | `DNS_HIJACK_ENABLE`    | `1`            | DNS 劫持（0=禁用，1=启用 TPROXY，2=启用 REDIRECT，非必要无需改动） |
 | `DNS_PORT`             | `1053`         | DNS 监听端口 |
 | `MOBILE_INTERFACE`     | `rmnet_data+`  | 移动数据接口名 |
