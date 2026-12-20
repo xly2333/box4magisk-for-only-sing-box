@@ -3,6 +3,7 @@
 [English](README.md) | [中文](README_zh.md)
 
 > ### Fork 增强特性（`PROXY_MODE=3` Core/eBPF 模式与小米 HyperOS 加固）
+> - **同步最新上游 `AndroidTProxyShell`（`atp` `v26.06.07` + PR `#11`–`#18`，`4b6ddd8`）**：合入 `HAS_*` 内核特性预缓存与 `/sys/module` 兜底检测（大幅减少子进程 fork 提速启动）、**MIUI / HyperOS `connmark` 掩码隔离（`$mark/0xff`）与 `ctdir REPLY` 置顶防 Wi-Fi RPF 丢包**、静态绕过网段 `ipset` (`hash:net`) 加速、CN IP 下载失败兜底以及重启残留路由规则 `File exists` 修复。
 > - **原生支持 `PROXY_MODE=3`（`CORE` 模式，适配 `sing-box` `ebpf-in` / `tun-in`）**：在模块 WebUI 面板新增 `CORE (eBPF/TUN)` 选项与运行状态联动；切入或停止 `PROXY_MODE=3` 时自动检测并清空残余 `:1536` `iptables` TPROXY/REDIRECT 链与 `runtime_tproxy.conf`，避免双重劫持断流。
 > - **小米澎湃 HyperOS / 类原生防火墙保护**：`oneplus_a16_fix()` 增加 `fw_OUTPUT_oplus_dns` 链存在性前置判断，避免在非一加机型上误清空 Android `netd` 原生 `fw_INPUT` / `fw_OUTPUT` 联网控制与省电防火墙规则。
 > - **Tailscale CGNAT 网段放行**：`tproxy.conf` 默认将 `100.0.0.0/8` 拆分为 `100.0.0.0/10` + `100.128.0.0/9`，避免误绕过/吞掉 Tailscale `100.64.0.0/10` 内网流量。

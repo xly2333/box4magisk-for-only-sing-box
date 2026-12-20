@@ -3,6 +3,7 @@
 [English](README.md) | [中文](README_zh.md)
 
 > ### Fork Enhancements (`PROXY_MODE=3` Core/eBPF & HyperOS Hardening)
+> - **Synced Latest `AndroidTProxyShell` (`atp` `v26.06.07` + PRs `#11`–`#18`, `4b6ddd8`)**: Includes pre-cached `HAS_*` kernel feature flags & `/sys/module` fallback (faster startup with fewer forks), **MIUI / HyperOS connmark mask (`$mark/0xff`) isolation & top-priority `ctdir REPLY` RPF bypass**, static bypass `ipset` (`hash:net`) acceleration with per-rule fallback, CN IP list download fallback, and reboot residual `ip rule` (`File exists`) fix.
 > - **First-Class `PROXY_MODE=3` (`CORE` Mode for `ebpf-in` / `tun-in`)**: Added `CORE (eBPF/TUN)` directly to the WebUI dashboard selector and status probe (`service_running`); switching into or stopping in `PROXY_MODE=3` automatically cleans residual `:1536` `iptables` TPROXY/REDIRECT chains and `runtime_tproxy.conf` to prevent traffic blackholes.
 > - **Xiaomi HyperOS / AOSP Firewall Protection**: Guarded `oneplus_a16_fix()` with an `fw_OUTPUT_oplus_dns` chain check so non-OnePlus ROMs keep their native Android `netd` (`fw_INPUT` / `fw_OUTPUT`) per-app networking and battery-saver firewall rules intact.
 > - **Tailscale CGNAT Bypass Split**: Split `100.0.0.0/8` into `100.0.0.0/10` + `100.128.0.0/9` in `tproxy.conf` so Tailscale `100.64.0.0/10` traffic is not bypassed/swallowed.

@@ -1,7 +1,7 @@
 id=box4
 name=box4magisk
-version=v5.2-core
-versionCode=2026122001
+version=v5.2-core-r2
+versionCode=2026122002
 author=CHIZI-0618 & xly2333
-description=Deploy sing-box (eBPF/TUN Core mode & TPROXY), mihomo, clash, xray, hysteria on Android.
+description=Deploy sing-box (eBPF/TUN Core mode & ATP v26.06.07 TPROXY), mihomo, clash, xray, hysteria on Android.
 updateJson=https://raw.githubusercontent.com/xly2333/box4magisk-for-only-sing-box/main/box4.json
