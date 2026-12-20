@@ -1,7 +1,7 @@
 id=box4
 name=box4magisk
-version=v5.2pre
-versionCode=2025010509
-author=CHIZI-0618
-description=Use sing-box, clash, v2ray, xray tunnel proxy on Android devices.
-updateJson=https://raw.githubusercontent.com/CHIZI-0618/box4magisk/main/box4.json
+version=v5.2-core
+versionCode=2026122001
+author=CHIZI-0618 & xly2333
+description=Deploy sing-box (eBPF/TUN Core mode & TPROXY), mihomo, clash, xray, hysteria on Android.
+updateJson=https://raw.githubusercontent.com/xly2333/box4magisk-for-only-sing-box/main/box4.json

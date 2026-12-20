@@ -657,6 +657,10 @@ cmd_service() {
         return 0
     fi
 
+    if [ "$action" = "stop" ]; then
+        "$TPROXY_SCRIPT" stop >/dev/null 2>&1 || true
+    fi
+
     local output
     output="$("$SERVICE_SCRIPT" "$action" 2>&1)"
     local exit_code=$?

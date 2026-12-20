@@ -3,7 +3,7 @@
 SKIPUNZIP=1
 ASH_STANDALONE=1
 
-if [ "$BOOTMODE" ! = true ] ; then
+if [ "$BOOTMODE" != true ] ; then
   abort "Error: Please install in Magisk Manager, KernelSU Manager or APatch"
 fi
 
@@ -26,6 +26,12 @@ unzip -qo "${ZIPFILE}" -x 'META-INF/*' -d $MODPATH
 if [ -d /data/adb/box ] ; then
   cp /data/adb/box/scripts/box.config /data/adb/box/scripts/box.config.bak
   ui_print "- User configuration box.config has been backed up to box.config.bak"
+  if [ -f /data/adb/box/scripts/tproxy.conf ] ; then
+    cp -f /data/adb/box/scripts/tproxy.conf /data/adb/box/scripts/tproxy.conf.bak
+    cp -f $MODPATH/box/scripts/tproxy.conf /data/adb/box/scripts/tproxy.conf.default
+    cp -f /data/adb/box/scripts/tproxy.conf $MODPATH/box/scripts/tproxy.conf
+    ui_print "- Preserved existing tproxy.conf (backup: tproxy.conf.bak, template: tproxy.conf.default)"
+  fi
 
   cat /data/adb/box/scripts/box.config >> $MODPATH/box/scripts/box.config
   cp -f $MODPATH/box/scripts/* /data/adb/box/scripts/

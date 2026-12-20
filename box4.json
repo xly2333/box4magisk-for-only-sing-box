@@ -1,6 +1,6 @@
 {
-    "version": "v5.1",
-    "versionCode": 2024091613,
-    "zipUrl": "https://github.com/CHIZI-0618/box4magisk/releases/download/v5.1/box4_v5.1.zip",
-    "changelog": "https://raw.githubusercontent.com/CHIZI-0618/box4magisk/main/changelog.md"
+  "version": "v5.2-core",
+  "versionCode": 2026122001,
+  "zipUrl": "https://github.com/xly2333/box4magisk-for-only-sing-box/releases/download/box4-v5.2-core/box4_v5.2-core.zip",
+  "changelog": "https://raw.githubusercontent.com/xly2333/box4magisk-for-only-sing-box/main/README_zh.md"
 }
