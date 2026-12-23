@@ -1,5 +1,15 @@
 ## box4 更新日志
 
+### v5.2-core-r3
+- 修复 `box.service` 空函数 POSIX 语法错误，合入脚本 `0755` 权限保护与 `sb-edit` 暂存二进制联动重启，收窄 3 天旧 `.log` 清理目录范围（不误扫 `backup-*` 与 `sbedit/`）
+- 修复 `box.service` `ping_fix()` IPv6 协议误写 `-p icmp`（改为 `icmpv6`），按 `ip6tables -t nat` 可用性门控且 `PROXY_MODE=3` 下跳过插入 `nat` 规则
+- 适配 Android 16 / 6.12 内核（4K/16K）与 eBPF 模式：`start_bin` 增加 `ulimit -l unlimited`；`wait_bin_listen` 补齐 `PROXY_MODE=3` BPF/socket 快速就绪与进程早退检测；`box.webui` / `box.tproxy` 补齐 `/sys/module/`（`ip6table_nat` / `xt_REDIRECT` 等）兜底与 eBPF 能力体检
+- 修复 `box4_service.sh` 与 `ctr.utils` 的非 POSIX `&>` 重定向、`ctr.utils` `getNowOutbound()` 漏 `return`、`ctr.inotify` 顶层 `return`（改为 `exit 0`）
+- 修复 `box.tproxy` `save_runtime_config()` 缺引号与绕过接口日志变量笔误；`customize.sh` 升级时保留 `sb-edit` 与 `ctl.sh` 可执行权限
+
+### v5.2-core-r2
+- 同步 `AndroidTProxyShell` v26.06.07（`#11`–`#18`）并保留 `PROXY_MODE=3` Core/eBPF 加固与 `#154`
+
 ### v5.2
 - 重构 tproxy 逻辑
 

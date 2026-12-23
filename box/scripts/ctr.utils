@@ -22,7 +22,7 @@ connected() {
 }
 
 status() {
-    curl "127.0.0.1:${clash_api_port}/configs" &> /dev/null
+    curl "127.0.0.1:${clash_api_port}/configs" >/dev/null 2>&1
     if ! [ $? = 0 ]; then
         return 1
     fi
@@ -94,6 +94,7 @@ getNowOutbound() {
     secret=$(getSecret)
     if [ -n "${secret}" ]; then
         curl "127.0.0.1:$(getPort)/proxies/${select_outbound}" -H "authorization: Bearer ${secret}" -H "Content-Type: application/json" 2> /dev/null | getKeyValue now
+        return
     fi
     curl "127.0.0.1:$(getPort)/proxies/${select_outbound}" -H "Content-Type: application/json" 2> /dev/null | getKeyValue now
 }

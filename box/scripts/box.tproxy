@@ -259,13 +259,13 @@ save_runtime_config() {
 
     {
         echo "# Runtime config slice for stop/cleanup only (generated at $(date))"
-        echo "CONFIG_DIR=$CONFIG_DIR"
-        echo "CORE_USER_GROUP=$CORE_USER_GROUP"
+        echo "CONFIG_DIR=\"$CONFIG_DIR\""
+        echo "CORE_USER_GROUP=\"$CORE_USER_GROUP\""
         echo "PROXY_TCP=$PROXY_TCP"
         echo "PROXY_UDP=$PROXY_UDP"
         echo "PROXY_IPV6=$PROXY_IPV6"
         echo "PROXY_MODE=$PROXY_MODE"
-        echo "OTHER_PROXY_INTERFACES=$OTHER_PROXY_INTERFACES"
+        echo "OTHER_PROXY_INTERFACES=\"$OTHER_PROXY_INTERFACES\""
         echo "BYPASS_CN_IP=$BYPASS_CN_IP"
         echo "BLOCK_QUIC=$BLOCK_QUIC"
         echo "DNS_HIJACK_ENABLE=$DNS_HIJACK_ENABLE"
@@ -503,6 +503,8 @@ check_kernel_feature() {
         NETFILTER_XT_SET)             module_name="xt_set" ;;
         NETFILTER_XT_MATCH_ADDRTYPE)  module_name="xt_addrtype" ;;
         NETFILTER_XT_TARGET_TPROXY)   module_name="xt_TPROXY" ;;
+        IP6_NF_NAT)                   module_name="ip6table_nat" ;;
+        IP6_NF_TARGET_REDIRECT)       module_name="xt_REDIRECT" ;;
     esac
     if [ -n "$module_name" ] && [ -d "/sys/module/$module_name" ]; then
         log Debug "Kernel feature $feature is enabled (loaded module)"
@@ -1166,7 +1168,7 @@ setup_proxy_chain() {
             $cmd -t "$table" -A "PROXY_INTERFACE$suffix" -i "$interface" -j ACCEPT
             $cmd -t "$table" -A "BYPASS_INTERFACE$suffix" -o "$interface" -j ACCEPT
         done
-        log Info "Other interface $OTHER_PROXY_INTERFACES will bypass proxy"
+        log Info "Other interface $OTHER_BYPASS_INTERFACES will bypass proxy"
     fi
 
     log Info "Interface proxy rules configuration completed"

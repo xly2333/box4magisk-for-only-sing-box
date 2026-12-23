@@ -8,7 +8,7 @@ scripts_dir=$(dirname ${scripts})
 
 events=$1
 if ! [ "${events}" = w ]; then
-    return
+    exit 0
 fi
 
 source ${scripts_dir}/box.config

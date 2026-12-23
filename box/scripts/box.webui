@@ -249,12 +249,27 @@ download_xray_core() {
 kernel_feature_enabled() {
     local feature="$1"
     local config_name="CONFIG_${feature}"
+    local module_name=""
 
     if [ -f /proc/config.gz ]; then
-        zcat /proc/config.gz 2>/dev/null | grep -qE "^${config_name}=[ym]$"
-        return $?
+        if zcat /proc/config.gz 2>/dev/null | grep -qE "^${config_name}=[ym]$"; then
+            return 0
+        fi
     fi
 
+    case "$feature" in
+        IP_SET)                       module_name="ip_set" ;;
+        NETFILTER_XT_SET)             module_name="xt_set" ;;
+        NETFILTER_XT_MATCH_ADDRTYPE)  module_name="xt_addrtype" ;;
+        NETFILTER_XT_TARGET_TPROXY)   module_name="xt_TPROXY" ;;
+        IP6_NF_NAT)                   module_name="ip6table_nat" ;;
+        IP6_NF_TARGET_REDIRECT)       module_name="xt_REDIRECT" ;;
+    esac
+    if [ -n "$module_name" ] && [ -d "/sys/module/$module_name" ]; then
+        return 0
+    fi
+
+    [ -f /proc/config.gz ] && return 1
     return 2
 }
 
@@ -597,9 +612,14 @@ cmd_capabilities() {
     local xt_set=true
     local ip6_nat=true
     local ip6_redirect=true
+    local cgroup_bpf=true
+    local netfilter_bpf_link=true
+    local cgroup2_mounted=false
+    local ebpf_ready=false
     local tproxy_reason="ok"
     local cn_ip_reason="ok"
     local ipv6_redirect_reason="ok"
+    local ebpf_reason="ok"
 
     if ! command_exists ipset; then
         ipset_cmd=false
@@ -607,29 +627,51 @@ cmd_capabilities() {
 
     if [ ! -f /proc/config.gz ]; then
         config_gz=false
-        tproxy=false
-        ipset_kernel=false
-        xt_set=false
-        ip6_nat=false
-        ip6_redirect=false
-        tproxy_reason="/proc/config.gz not available"
-        cn_ip_reason="/proc/config.gz not available"
-        ipv6_redirect_reason="/proc/config.gz not available"
-    else
-        kernel_feature_enabled "NETFILTER_XT_TARGET_TPROXY" || {
-            tproxy=false
-            tproxy_reason="CONFIG_NETFILTER_XT_TARGET_TPROXY missing"
-        }
-        kernel_feature_enabled "IP_SET" || ipset_kernel=false
-        kernel_feature_enabled "NETFILTER_XT_SET" || xt_set=false
-        kernel_feature_enabled "IP6_NF_NAT" || ip6_nat=false
-        kernel_feature_enabled "IP6_NF_TARGET_REDIRECT" || ip6_redirect=false
+    fi
 
-        if [ "$ipset_kernel" != true ] || [ "$xt_set" != true ]; then
-            cn_ip_reason="CONFIG_IP_SET or CONFIG_NETFILTER_XT_SET missing"
+    if grep -q ' cgroup2 ' /proc/mounts 2>/dev/null; then
+        cgroup2_mounted=true
+    fi
+
+    kernel_feature_enabled "NETFILTER_XT_TARGET_TPROXY" || {
+        tproxy=false
+        if [ "$config_gz" = true ]; then
+            tproxy_reason="CONFIG_NETFILTER_XT_TARGET_TPROXY missing"
+        else
+            tproxy_reason="/proc/config.gz not available and xt_TPROXY module not loaded"
         fi
-        if [ "$ip6_nat" != true ] || [ "$ip6_redirect" != true ]; then
+    }
+    kernel_feature_enabled "IP_SET" || ipset_kernel=false
+    kernel_feature_enabled "NETFILTER_XT_SET" || xt_set=false
+    kernel_feature_enabled "IP6_NF_NAT" || ip6_nat=false
+    kernel_feature_enabled "IP6_NF_TARGET_REDIRECT" || ip6_redirect=false
+    kernel_feature_enabled "CGROUP_BPF" || cgroup_bpf=false
+    kernel_feature_enabled "NETFILTER_BPF_LINK" || netfilter_bpf_link=false
+
+    if [ "$ipset_kernel" != true ] || [ "$xt_set" != true ]; then
+        if [ "$config_gz" = true ]; then
+            cn_ip_reason="CONFIG_IP_SET or CONFIG_NETFILTER_XT_SET missing"
+        else
+            cn_ip_reason="/proc/config.gz not available and ip_set/xt_set modules not loaded"
+        fi
+    fi
+    if [ "$ip6_nat" != true ] || [ "$ip6_redirect" != true ]; then
+        if [ "$config_gz" = true ]; then
             ipv6_redirect_reason="CONFIG_IP6_NF_NAT or CONFIG_IP6_NF_TARGET_REDIRECT missing"
+        else
+            ipv6_redirect_reason="/proc/config.gz not available and ip6table_nat/xt_REDIRECT modules not loaded"
+        fi
+    fi
+
+    if [ "$cgroup_bpf" = true ] && [ "$netfilter_bpf_link" = true ] && [ "$cgroup2_mounted" = true ]; then
+        ebpf_ready=true
+    else
+        if [ "$cgroup2_mounted" != true ]; then
+            ebpf_reason="cgroup2 filesystem not mounted"
+        elif [ "$config_gz" != true ]; then
+            ebpf_reason="/proc/config.gz not available"
+        else
+            ebpf_reason="CONFIG_CGROUP_BPF or CONFIG_NETFILTER_BPF_LINK missing"
         fi
     fi
 
@@ -638,7 +680,7 @@ cmd_capabilities() {
     fi
 
     emit_ok "capabilities" "$(cat <<EOF
-{"commands":{"ipset":$ipset_cmd},"kernel":{"config_gz":$config_gz,"tproxy":$tproxy,"ip_set":$ipset_kernel,"xt_set":$xt_set,"ip6_nf_nat":$ip6_nat,"ip6_nf_target_redirect":$ip6_redirect},"features":{"BYPASS_CN_IP":$(feature_json "BYPASS_CN_IP" "$( [ "$ipset_cmd" = true ] && [ "$ipset_kernel" = true ] && [ "$xt_set" = true ] && printf true || printf false )" "$cn_ip_reason"),"TPROXY":$(feature_json "TPROXY" "$tproxy" "$tproxy_reason"),"IPV6_REDIRECT":$(feature_json "IPV6_REDIRECT" "$( [ "$ip6_nat" = true ] && [ "$ip6_redirect" = true ] && printf true || printf false )" "$ipv6_redirect_reason")}}
+{"commands":{"ipset":$ipset_cmd},"kernel":{"config_gz":$config_gz,"tproxy":$tproxy,"ip_set":$ipset_kernel,"xt_set":$xt_set,"ip6_nf_nat":$ip6_nat,"ip6_nf_target_redirect":$ip6_redirect,"cgroup_bpf":$cgroup_bpf,"netfilter_bpf_link":$netfilter_bpf_link,"cgroup2":$cgroup2_mounted},"features":{"BYPASS_CN_IP":$(feature_json "BYPASS_CN_IP" "$( [ "$ipset_cmd" = true ] && [ "$ipset_kernel" = true ] && [ "$xt_set" = true ] && printf true || printf false )" "$cn_ip_reason"),"TPROXY":$(feature_json "TPROXY" "$tproxy" "$tproxy_reason"),"IPV6_REDIRECT":$(feature_json "IPV6_REDIRECT" "$( [ "$ip6_nat" = true ] && [ "$ip6_redirect" = true ] && printf true || printf false )" "$ipv6_redirect_reason"),"EBPF":$(feature_json "EBPF" "$ebpf_ready" "$ebpf_reason")}}
 EOF
 )"
 }

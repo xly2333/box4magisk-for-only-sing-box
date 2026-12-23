@@ -16,7 +16,7 @@ mkdir -p ${box_path}/${bin_name}
 
 # ${box_path}/bin/yq -o=json -i "(.inbounds[] | select(.type == \"tproxy\") | .listen_port) = ${tproxy_port}" ${box_path}/sing-box/config.json
 
-find ${box_path} -mtime +3 -type f -name "*.log" | xargs rm -f
+find "${run_path}" "${box_path}/${bin_name}" -maxdepth 1 -mtime +3 -type f -name "*.log" -exec rm -f {} + 2>/dev/null || true
 if [ -f "${box_path}/${bin_name}/${bin_name}.log" ] && [ "$(wc -c < "${box_path}/${bin_name}/${bin_name}.log" 2>/dev/null || echo 0)" -gt 2097152 ]; then
     tail -n 500 "${box_path}/${bin_name}/${bin_name}.log" > "${box_path}/${bin_name}/${bin_name}.log.tmp" 2>/dev/null && cat "${box_path}/${bin_name}/${bin_name}.log.tmp" > "${box_path}/${bin_name}/${bin_name}.log" && rm -f "${box_path}/${bin_name}/${bin_name}.log.tmp"
 fi
@@ -85,20 +85,39 @@ oneplus_a16_fix() {
     log Info "OnePlus Android 16 filter rules cleaned for TProxy fix"
 }
 
+get_proxy_mode() {
+    if [ -f "${scripts_dir}/tproxy.conf" ]; then
+        sed -n 's/^PROXY_MODE=//p' "${scripts_dir}/tproxy.conf" | head -n 1 | sed 's/#.*//' | tr -cd '0-9'
+    fi
+}
+
 ping_fix() {
+    local proxy_mode
+    proxy_mode="$(get_proxy_mode)"
     case "$1" in
         enable)
-            iptables -t nat -C OUTPUT -d "$fake_ip_range_v4" -p icmp -j DNAT --to-destination 127.0.0.1 2>/dev/null || iptables -t nat -A OUTPUT -d "$fake_ip_range_v4" -p icmp -j DNAT --to-destination 127.0.0.1
-            iptables -t nat -C PREROUTING -d "$fake_ip_range_v4" -p icmp -j DNAT --to-destination 127.0.0.1 2>/dev/null || iptables -t nat -A PREROUTING -d "$fake_ip_range_v4" -p icmp -j DNAT --to-destination 127.0.0.1
-            ip6tables -t nat -C OUTPUT -d "$fake_ip_range_v6" -p icmp -j DNAT --to-destination ::1 2>/dev/null || ip6tables -t nat -A OUTPUT -d "$fake_ip_range_v6" -p icmp -j DNAT --to-destination ::1
-            ip6tables -t nat -C PREROUTING -d "$fake_ip_range_v6" -p icmp -j DNAT --to-destination ::1 2>/dev/null || ip6tables -t nat -A PREROUTING -d "$fake_ip_range_v6" -p icmp -j DNAT --to-destination ::1
+            if [ "${proxy_mode}" = "3" ]; then
+                return 0
+            fi
+            if [ -n "${fake_ip_range_v4}" ] && iptables -w 100 -t nat -L OUTPUT >/dev/null 2>&1; then
+                iptables -w 100 -t nat -C OUTPUT -d "$fake_ip_range_v4" -p icmp -j DNAT --to-destination 127.0.0.1 2>/dev/null || iptables -w 100 -t nat -A OUTPUT -d "$fake_ip_range_v4" -p icmp -j DNAT --to-destination 127.0.0.1 2>/dev/null || true
+                iptables -w 100 -t nat -C PREROUTING -d "$fake_ip_range_v4" -p icmp -j DNAT --to-destination 127.0.0.1 2>/dev/null || iptables -w 100 -t nat -A PREROUTING -d "$fake_ip_range_v4" -p icmp -j DNAT --to-destination 127.0.0.1 2>/dev/null || true
+            fi
+            if [ -n "${fake_ip_range_v6}" ] && ip6tables -w 100 -t nat -L OUTPUT >/dev/null 2>&1; then
+                ip6tables -w 100 -t nat -C OUTPUT -d "$fake_ip_range_v6" -p icmpv6 -j DNAT --to-destination ::1 2>/dev/null || ip6tables -w 100 -t nat -A OUTPUT -d "$fake_ip_range_v6" -p icmpv6 -j DNAT --to-destination ::1 2>/dev/null || true
+                ip6tables -w 100 -t nat -C PREROUTING -d "$fake_ip_range_v6" -p icmpv6 -j DNAT --to-destination ::1 2>/dev/null || ip6tables -w 100 -t nat -A PREROUTING -d "$fake_ip_range_v6" -p icmpv6 -j DNAT --to-destination ::1 2>/dev/null || true
+            fi
             log Info "ICMP redirection enabled for fake IP ranges (ping returns response, not necessarily valid)"
             ;;
         disable)
-            iptables -t nat -D OUTPUT -d "$fake_ip_range_v4" -p icmp -j DNAT --to-destination 127.0.0.1
-            iptables -t nat -D PREROUTING -d "$fake_ip_range_v4" -p icmp -j DNAT --to-destination 127.0.0.1
-            ip6tables -t nat -D OUTPUT -d "$fake_ip_range_v6" -p icmp -j DNAT --to-destination ::1
-            ip6tables -t nat -D PREROUTING -d "$fake_ip_range_v6" -p icmp -j DNAT --to-destination ::1
+            if [ -n "${fake_ip_range_v4}" ] && iptables -w 100 -t nat -L OUTPUT >/dev/null 2>&1; then
+                iptables -w 100 -t nat -D OUTPUT -d "$fake_ip_range_v4" -p icmp -j DNAT --to-destination 127.0.0.1 2>/dev/null || true
+                iptables -w 100 -t nat -D PREROUTING -d "$fake_ip_range_v4" -p icmp -j DNAT --to-destination 127.0.0.1 2>/dev/null || true
+            fi
+            if [ -n "${fake_ip_range_v6}" ] && ip6tables -w 100 -t nat -L OUTPUT >/dev/null 2>&1; then
+                ip6tables -w 100 -t nat -D OUTPUT -d "$fake_ip_range_v6" -p icmpv6 -j DNAT --to-destination ::1 2>/dev/null || true
+                ip6tables -w 100 -t nat -D PREROUTING -d "$fake_ip_range_v6" -p icmpv6 -j DNAT --to-destination ::1 2>/dev/null || true
+            fi
             log Info "ICMP redirection disabled for fake IP ranges"
             ;;
     esac
@@ -121,12 +140,14 @@ check_permission() {
                 || (box_user_group="root:net_admin" && log Error "setcap authorization failed, you may need libcap package.")
         fi
         chown -R ${box_user_group} ${box_path}
+        chmod 0755 ${scripts_dir}/box.* ${scripts_dir}/*.inotify ${scripts_dir}/start.sh ${box_path}/bin/sb-edit ${box_path}/sbedit/ctl.sh 2>/dev/null || true
         return 0
     elif [ -f ${bin_path} ]; then
         box_user_group="root:net_admin"
         chown ${box_user_group} ${bin_path}
         chmod 0700 ${bin_path}
         chown -R ${box_user_group} ${box_path}
+        chmod 0755 ${scripts_dir}/box.* ${scripts_dir}/*.inotify ${scripts_dir}/start.sh ${box_path}/bin/sb-edit ${box_path}/sbedit/ctl.sh 2>/dev/null || true
         return 0
     else
         return 1
@@ -135,6 +156,7 @@ check_permission() {
 
 start_bin() {
     ulimit -SHn 1000000
+    ulimit -l unlimited 2>/dev/null || true
     case "${bin_name}" in
         sing-box)
             if ${bin_path} check -D ${box_path}/${bin_name} > ${run_path}/check.log 2>&1; then
@@ -203,15 +225,22 @@ find_netstat_path() {
 
 wait_bin_listen() {
     wait_count=0
-    bin_pid=$(busybox pidof ${bin_name})
-    find_netstat_path \
-        && check_bin_cmd="netstat -tnulp | grep -q ${bin_name}" \
-        || check_bin_cmd="ls -lh /proc/${bin_pid}/fd | grep -q socket"
-    while [ ${bin_pid} ] && ! eval "${check_bin_cmd}" && [ ${wait_count} -lt 100 ]; do
+    bin_pid=$(busybox pidof ${bin_name} | awk '{print $1}')
+    [ -n "${bin_pid}" ] || return 1
+    local proxy_mode
+    proxy_mode="$(get_proxy_mode)"
+    if [ "${proxy_mode}" = "3" ]; then
+        check_bin_cmd="ls -l /proc/${bin_pid}/fd 2>/dev/null | grep -qE 'anon_inode:bpf|socket:'"
+    elif find_netstat_path; then
+        check_bin_cmd="netstat -tnulp 2>/dev/null | grep -q ${bin_name}"
+    else
+        check_bin_cmd="ls -lh /proc/${bin_pid}/fd 2>/dev/null | grep -q socket"
+    fi
+    while [ -d "/proc/${bin_pid}" ] && ! eval "${check_bin_cmd}" && [ ${wait_count} -lt 100 ]; do
         sleep 1
         wait_count=$((${wait_count} + 1))
     done
-    if [ ${bin_pid} ] && eval "${check_bin_cmd}"; then
+    if [ -d "/proc/${bin_pid}" ] && eval "${check_bin_cmd}"; then
         return 0
     else
         return 1
@@ -295,6 +324,7 @@ tun_forward_ip_rules() {
     # ip rule $1 from 172.16.0.0/12 lookup ${tun_table_index} pref 5040
     # ip rule $1 from 192.168.0.0/16 lookup ${tun_table_index} pref 5050
     # ip rule $1 nop pref 6000
+    :
 }
 
 tun_forward_ip_rules_del() {
@@ -305,6 +335,7 @@ tun_forward_ip_rules_del() {
     # ip rule del pref 5040
     # ip rule del pref 5050
     # ip rule del pref 6000
+    :
 }
 
 sing_tun_ip_rules() {
@@ -363,7 +394,7 @@ case "$1" in
     start)
         save_private_dns
         display_bin_status || start_service
-        [ $? = "0" ] && { ip link show "${tun_device:-tun0}" >/dev/null 2>&1 && tun_forward_enable || true; }; if grep -q "^PROXY_MODE=3" "${scripts_dir}/tproxy.conf" 2>/dev/null && { [ -f "${scripts_dir}/runtime_tproxy.conf" ] || iptables -w 100 -t mangle -L PROXY_PREROUTING >/dev/null 2>&1; }; then sh "${scripts_dir}/box.tproxy" stop >> /dev/null 2>&1 || true; fi
+        [ $? = "0" ] && { ip link show "${tun_device:-tun0}" >/dev/null 2>&1 && tun_forward_enable || true; }; if grep -q "^PROXY_MODE=3" "${scripts_dir}/tproxy.conf" 2>/dev/null && { [ -f "${scripts_dir}/runtime_tproxy.conf" ] || iptables -w 100 -t mangle -L PROXY_PREROUTING >/dev/null 2>&1; }; then sh "${scripts_dir}/box.tproxy" stop >> /dev/null 2>&1 || true; fi; if [ -f "${box_path}/sbedit/ctl.sh" ] && { [ -f "${box_path}/bin/sb-edit" ] || [ -f "${box_path}/sbedit/sb-edit" ]; }; then if [ -f "${box_path}/sbedit/sb-edit" ] || [ ! -f "${box_path}/sbedit/sb-edit.pid" ] || [ "${box_path}/bin/sb-edit" -nt "${box_path}/sbedit/sb-edit.pid" ]; then (sleep 2 && sh "${box_path}/sbedit/ctl.sh" restart) >> /dev/null 2>&1 & fi; fi
         oneplus_a16_fix
         ping_fix enable >> /dev/null 2>&1
         ;;
@@ -381,7 +412,7 @@ case "$1" in
         sleep 2
         save_private_dns
         start_service
-        [ $? = "0" ] && { ip link show "${tun_device:-tun0}" >/dev/null 2>&1 && tun_forward_enable || true; }; if grep -q "^PROXY_MODE=3" "${scripts_dir}/tproxy.conf" 2>/dev/null && { [ -f "${scripts_dir}/runtime_tproxy.conf" ] || iptables -w 100 -t mangle -L PROXY_PREROUTING >/dev/null 2>&1; }; then sh "${scripts_dir}/box.tproxy" stop >> /dev/null 2>&1 || true; fi
+        [ $? = "0" ] && { ip link show "${tun_device:-tun0}" >/dev/null 2>&1 && tun_forward_enable || true; }; if grep -q "^PROXY_MODE=3" "${scripts_dir}/tproxy.conf" 2>/dev/null && { [ -f "${scripts_dir}/runtime_tproxy.conf" ] || iptables -w 100 -t mangle -L PROXY_PREROUTING >/dev/null 2>&1; }; then sh "${scripts_dir}/box.tproxy" stop >> /dev/null 2>&1 || true; fi; if [ -f "${box_path}/sbedit/ctl.sh" ] && { [ -f "${box_path}/bin/sb-edit" ] || [ -f "${box_path}/sbedit/sb-edit" ]; }; then if [ -f "${box_path}/sbedit/sb-edit" ] || [ ! -f "${box_path}/sbedit/sb-edit.pid" ] || [ "${box_path}/bin/sb-edit" -nt "${box_path}/sbedit/sb-edit.pid" ]; then (sleep 2 && sh "${box_path}/sbedit/ctl.sh" restart) >> /dev/null 2>&1 & fi; fi
         oneplus_a16_fix
         ping_fix enable >> /dev/null 2>&1
         ;;

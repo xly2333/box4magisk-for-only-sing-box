@@ -71,9 +71,11 @@ set_perm $service_dir/box4_service.sh 0 0 0700
 
 # fix "set_perm_recursive /data/adb/box/scripts" not working on some phones.
 chmod ugo+x /data/adb/box/scripts/*
+# preserve execute permissions for sb-edit helper scripts/binaries if installed
+chmod 0755 /data/adb/box/bin/sb-edit /data/adb/box/sbedit/ctl.sh /data/adb/box/sbedit/install.sh /data/adb/box/sbedit/sb-edit 2>/dev/null || true
 
 for pid in $(pidof inotifyd) ; do
-  if grep -q box.inotify /proc/${pid}/cmdline ; then
+  if grep -q box.inotify /proc/${pid}/cmdline 2>/dev/null ; then
     kill ${pid}
   fi
 done
