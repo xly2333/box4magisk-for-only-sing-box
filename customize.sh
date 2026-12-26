@@ -49,6 +49,25 @@ if [ -d /data/adb/box ]; then
   if [ -f "$live/tproxy.conf" ]; then
     cp -f "$live/tproxy.conf" "$live/tproxy.conf.bak" || abort "Error: tproxy.conf backup failed"
     mv -f "$incoming/tproxy.conf" "$incoming/tproxy.conf.default" || abort "Error: cannot stage tproxy template"
+    # Match only the last literal r3 default. Do not execute user configuration.
+    r3_list="::/128 ::1/128 ::ffff:0:0/96 100::/64 64:ff9b::/96 2001::/32 2001:10::/28 2001:20::/28 2001:db8::/32 2002::/16 fe80::/10 ff00::/8 2409:8000::/20 2408:8000::/20 240e::/18"
+    merge_line=$(awk -v old="$r3_list" '
+      /^[[:space:]]*BYPASS_IPv6_LIST=/ {
+        line = 0
+        value = $0
+        sub(/^[[:space:]]*BYPASS_IPv6_LIST=/, "", value)
+        sub(/[[:space:]]+#.*/, "", value)
+        sub(/[[:space:]]+$/, "", value)
+        if (value == "\"" old "\"" || value == "\047" old "\047") line = NR
+      }
+      END { if (line) print line }
+    ' "$live/tproxy.conf.bak") || abort "Error: cannot inspect tproxy.conf"
+    if [ -n "$merge_line" ]; then
+      sed "${merge_line}s|240e::/18|240e::/18 fd7a:115c:a1e0::/48|" "$live/tproxy.conf.bak" > "$incoming/tproxy.conf" ||
+        abort "Error: cannot merge IPv6 bypass list"
+      sh -n "$incoming/tproxy.conf" || abort "Error: invalid merged tproxy.conf"
+      ui_print "- Added Tailscale IPv6 bypass to r3 defaults"
+    fi
     ui_print "- Preserved existing tproxy.conf (backup: tproxy.conf.bak, template: tproxy.conf.default)"
   fi
   cp -f "$incoming"/* "$live/" || abort "Error: script update failed"

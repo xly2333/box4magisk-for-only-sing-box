@@ -87,32 +87,37 @@ export function useBoxController(): BoxControllerState {
     void init();
   }, []);
 
-  const waitForStatus = async (expectedRunning: boolean, attempts = 12, delayMs = 500) => {
-    let latestStatus = normalizeStatus(await boxBridge.status());
-    for (let i = 0; i < attempts; i++) {
-      if (Boolean(latestStatus?.running) === expectedRunning) {
+  const waitForStatus = async (expectedRunning: boolean, requestId?: string, attempts = 80, delayMs = 500) => {
+    for (let i = 0; i <= attempts; i++) {
+      if (i > 0) await new Promise(resolve => setTimeout(resolve, delayMs));
+      const raw = await boxBridge.status();
+      const latestStatus = normalizeStatus(raw);
+      if (requestId && raw?.completed_id === requestId && raw.service_failed) {
+        setStatus(latestStatus);
+        throw new Error('服务操作失败，请检查运行日志');
+      }
+      if (requestId && raw?.completed_id > requestId) {
+        setStatus(latestStatus);
+        throw new Error('请求已被后续操作取代');
+      }
+      const completed = !requestId || raw?.completed_id === requestId;
+      if (completed && !raw?.service_pending && raw?.running === expectedRunning) {
         return latestStatus;
       }
-      await new Promise(resolve => setTimeout(resolve, delayMs));
-      latestStatus = normalizeStatus(await boxBridge.status());
+      if (i === attempts) setStatus(latestStatus);
     }
-    return latestStatus;
+    throw new Error(expectedRunning ? '等待服务启动超时' : '等待服务停止超时');
   };
 
   const handleServiceAction = async (action: string) => {
     setActionLoading(action);
     await new Promise(resolve => setTimeout(resolve, 50));
     try {
-      if (action === 'start' || action === 'stop' || action === 'restart') {
-        await boxBridge.service(action as 'start' | 'stop' | 'restart');
+      if (action !== 'start' && action !== 'stop' && action !== 'restart') {
+        throw new Error('不支持的服务操作');
       }
-      const nextStatus = action === 'start'
-        ? await waitForStatus(true)
-        : action === 'restart'
-          ? await waitForStatus(true)
-          : action === 'stop'
-            ? await waitForStatus(false)
-            : await boxBridge.status();
+      const request = await boxBridge.service(action);
+      const nextStatus = await waitForStatus(action !== 'stop', request?.request_id);
       setStatus(nextStatus);
       notify(action === 'stop' ? '服务已停止' : '服务已启动');
     } catch (e: unknown) {
@@ -165,9 +170,8 @@ export function useBoxController(): BoxControllerState {
         await boxBridge.setApps(modeStr, listValue);
       }
 
-      await boxBridge.service('restart');
-
-      const nextStatus = await waitForStatus(true);
+      const request = await boxBridge.service('restart');
+      const nextStatus = await waitForStatus(true, request?.request_id);
       setStatus(nextStatus);
       setOriginalConfig(newConfig);
       notify('已保存并生效');

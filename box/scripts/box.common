@@ -1,0 +1,83 @@
+#!/system/bin/sh
+
+valid_proxy_mode() {
+    case "$1" in 0|1|2|3) return 0 ;; *) return 1 ;; esac
+}
+
+# comm may contain spaces and right parentheses. State is field 3.
+proc_start_time() {
+    local stat_line
+    IFS= read -r stat_line 2>/dev/null < "/proc/$1/stat" || return 1
+    case "$stat_line" in *") "*) ;; *) return 1 ;; esac
+    set -- ${stat_line##*) }
+    case "${20-}" in ''|*[!0-9]*) return 1 ;; esac
+    printf '%s\n' "${20}"
+}
+
+lock_release() {
+    local owner
+    owner=$(cat "$lock_dir/owner" 2>/dev/null) || return 0
+    [ "$owner" = "$lock_owner" ] || return 0
+    rm -f "$lock_dir/owner"
+    rmdir "$lock_dir" 2>/dev/null || true
+}
+
+lock_acquire() {
+    local owner pid modified now ticks live
+    now=$(date +%s)
+    ticks=$(proc_start_time "$$")
+    lock_owner="$$ $now $ticks"
+    if ! mkdir "$lock_dir" 2>/dev/null; then
+        owner=$(cat "$lock_dir/owner" 2>/dev/null)
+        pid=${owner%% *}
+        case "$pid" in
+            ''|0*|*[!0-9]*)
+                # Allow a new owner to finish publishing its PID.
+                modified=$(stat -c %Y "$lock_dir" 2>/dev/null) || return 1
+                [ $((now - modified)) -gt 30 ] || return 1
+                ;;
+            *)
+                # iptables -w can block for 100s. Never evict a live worker by age.
+                if kill -0 "$pid" 2>/dev/null; then
+                    # r4 owners only had PID and wall time.
+                    set -- $owner
+                    ticks="${3:-}"
+                    [ -n "$ticks" ] || return 1
+                    live=$(proc_start_time "$pid") || return 1
+                    [ "$live" != "$ticks" ] || return 1
+                fi
+                ;;
+        esac
+        # Only one contender can replace the same stale owner.
+        if ! mkdir "$lock_dir/reclaim" 2>/dev/null; then
+            # A previous reclaimer may itself have died before publishing its PID.
+            modified=$(stat -c %Y "$lock_dir/reclaim" 2>/dev/null) || return 1
+            [ $((now - modified)) -gt 30 ] || return 1
+            rmdir "$lock_dir/reclaim" 2>/dev/null || return 1
+            mkdir "$lock_dir/reclaim" 2>/dev/null || return 1
+        fi
+        if [ "$(cat "$lock_dir/owner" 2>/dev/null)" != "$owner" ]; then
+            rmdir "$lock_dir/reclaim" 2>/dev/null
+            return 1
+        fi
+        if ! printf '%s\n' "$lock_owner" > "$lock_dir/owner"; then
+            rmdir "$lock_dir/reclaim"
+            return 1
+        fi
+        rmdir "$lock_dir/reclaim"
+    elif ! printf '%s\n' "$lock_owner" > "$lock_dir/owner"; then
+        rmdir "$lock_dir"
+        return 1
+    fi
+    trap 'lock_release' 0
+    trap 'exit 1' HUP INT TERM
+}
+
+lock_wait() {
+    local remaining="$1"
+    until lock_acquire; do
+        [ "$remaining" -gt 0 ] || return 1
+        sleep 1
+        remaining=$((remaining - 1))
+    done
+}

@@ -30,15 +30,23 @@ wait_until_login() {
         rm -f "${test_file}"
     fi
 
-    wait_count=0
-    while [ ! -f "/data/system/packages.xml" ] && [ "${wait_count}" -lt "${wait_timeout}" ]; do
-        sleep 1
-        wait_count=$((wait_count + 1))
-    done
-    if [ ! -f "/data/system/packages.xml" ]; then
-        printf '%s [Warn]: timed out waiting for /data/system/packages.xml after %ss\n' "$(date '+%Y-%m-%d %H:%M:%S')" "${wait_timeout}" >> "${run_path}/run.log"
-        return 1
+    local need_list=0 file
+    if ( [ -f "$scripts_dir/tproxy.conf" ] && . "$scripts_dir/tproxy.conf"
+         [ "${APP_PROXY_ENABLE:-0}" = 1 ] && [ -n "${PROXY_APPS_LIST:-}${BYPASS_APPS_LIST:-}" ] ); then
+        need_list=1
     fi
+    wait_count=0
+    for file in /data/system/packages.xml /data/system/packages.list; do
+        [ "$file" != /data/system/packages.list ] || [ "$need_list" = 1 ] || break
+        while [ ! -s "$file" ] && [ "$wait_count" -lt "$wait_timeout" ]; do
+            sleep 1
+            wait_count=$((wait_count + 1))
+        done
+        if [ ! -s "$file" ]; then
+            printf '%s [Warn]: timed out waiting for %s after %ss\n' "$(date '+%Y-%m-%d %H:%M:%S')" "$file" "$wait_timeout" >> "$run_path/run.log"
+            return 1
+        fi
+    done
     return 0
 }
 
@@ -49,13 +57,5 @@ if [ ! -f "${box_path}/manual" ] && [ ! -f "${module_dir}/disable" ]; then
 
     wait_until_login || true
     [ ! -f "$box_path/manual" ] && [ ! -f "$module_dir/disable" ] || exit 0
-    if ! "${scripts_dir}/box.service" start >> /dev/null 2>> "${run_path}/run.log"; then
-        printf '%s [Error]: box.service start failed\n' "$(date '+%Y-%m-%d %H:%M:%S')" >> "${run_path}/run.log"
-        exit 1
-    fi
-    if ! "${scripts_dir}/box.tproxy" -d "${scripts_dir}" start >> /dev/null 2>> "${run_path}/run.log"; then
-        printf '%s [Error]: box.tproxy start failed, rolling back box.service\n' "$(date '+%Y-%m-%d %H:%M:%S')" >> "${run_path}/run.log"
-        "${scripts_dir}/box.service" stop >> /dev/null 2>> "${run_path}/run.log" || true
-        exit 1
-    fi
+    "$scripts_dir/box.service" start --with-proxy >/dev/null 2>> "$run_path/run.log" || exit 1
 fi
