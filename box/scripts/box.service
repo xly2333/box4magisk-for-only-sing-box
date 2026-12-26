@@ -8,15 +8,18 @@ scripts_dir=$(dirname "${scripts}")
 . "${scripts_dir}/box.config"
 . "$scripts_dir/box.common"
 
-# Evaluate the same last assignment as box.tproxy, isolated from service state.
-proxy_mode=$(
-    if [ -f "$scripts_dir/tproxy.conf" ]; then
-        . "$scripts_dir/tproxy.conf"
-    fi
-    printf '%s' "${PROXY_MODE-0}"
-) || exit 1
-valid_proxy_mode "$proxy_mode" || { echo "Invalid PROXY_MODE" >&2; exit 1; }
-
+# Stop and status use the running core's identity, independent of the next start.
+case "$1" in
+    start|restart)
+        proxy_mode=$(
+            if [ -f "$scripts_dir/tproxy.conf" ]; then
+                . "$scripts_dir/tproxy.conf"
+            fi
+            printf '%s' "${PROXY_MODE-0}"
+        ) || exit 1
+        valid_proxy_mode "$proxy_mode" || { echo "Invalid PROXY_MODE" >&2; exit 1; }
+        ;;
+esac
 
 mkdir -p "${run_path}"
 mkdir -p "${box_path}/${bin_name}"

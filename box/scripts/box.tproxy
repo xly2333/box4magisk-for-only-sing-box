@@ -44,12 +44,10 @@ detect_proxy_mode() {
 }
 
 install_proxy_rules() {
-    chains4=1
     if [ "$USE_TPROXY" = 1 ]; then
         setup_tproxy_chain4 || return 1
         setup_routing4 || return 1
         if [ "$PROXY_IPV6" = 1 ]; then
-            chains6=1
             setup_tproxy_chain6 || return 1
             setup_routing6 || return 1
         fi
@@ -57,21 +55,19 @@ install_proxy_rules() {
         setup_redirect_chain4 || return 1
         if [ "$PROXY_IPV6" = 1 ]; then
             if [ "$HAS_NAT6" = 1 ] && [ "$HAS_REDIRECT6" = 1 ]; then
-                chains6=1
                 setup_redirect_chain6 || return 1
             else
                 log Warn "IPv6 NAT or REDIRECT unavailable, skipping IPv6 redirect"
             fi
         fi
     fi
-    loopback=1
     block_loopback_traffic enable || return 1
     if [ "$BLOCK_QUIC" = 1 ]; then
-        quic=1
         block_quic enable || return 1
     fi
     if [ "$PROXY_IPV6" = -1 ]; then
-        manage_ipv6 disable || log Warn "Failed to disable IPv6 stack"
+        manage_ipv6 disable || return 1
+        restore_ipv6=1
     fi
     save_runtime_config
 }
@@ -79,22 +75,24 @@ install_proxy_rules() {
 # Continue after individual failures so that one blocked deletion doesn't
 # prevent cleanup of the other family or the routing table.
 remove_proxy_rules() {
-    local cleanup_failed=0
-    if [ "$USE_TPROXY" = 1 ]; then
-        [ "$chains4" = 1 ] && cleanup_tproxy_chain4
-        [ "$routing4" = 1 ] && cleanup_routing4
-        [ "$chains6" = 1 ] && cleanup_tproxy_chain6
-        [ "$routing6" = 1 ] && cleanup_routing6
-    else
-        [ "$chains4" = 1 ] && cleanup_redirect_chain4
-        [ "$chains6" = 1 ] && cleanup_redirect_chain6
+    local cleanup_failed=0 mode=redirect
+    [ "$USE_TPROXY" = 1 ] && mode=tproxy
+    if [ "$chains4" = 1 ]; then
+        cleanup_chain 4 "$mode" && chains4=0 || cleanup_failed=1
     fi
-    [ "$loopback" = 1 ] && block_loopback_traffic disable
-    [ "$quic" = 1 ] && block_quic disable
+    if [ "$chains6" = 1 ]; then
+        cleanup_chain 6 "$mode" && chains6=0 || cleanup_failed=1
+    fi
+    if [ "$USE_TPROXY" = 1 ]; then
+        cleanup_routing4
+        cleanup_routing6
+    fi
+    block_loopback_traffic disable
+    block_quic disable
     cleanup_static_bypass_ipset
     cleanup_ipset
-    if [ "$PROXY_IPV6" = -1 ]; then
-        manage_ipv6 restore || log Warn "Failed to restore IPv6 settings"
+    if [ "$restore_ipv6" = 1 ]; then
+        manage_ipv6 restore && restore_ipv6=0 || cleanup_failed=1
     fi
     return "$cleanup_failed"
 }
@@ -115,29 +113,48 @@ start_proxy() {
         fi
     fi
 
-    local chains4=0 chains6=0 routing4=0 routing6=0 loopback=0 quic=0
-    local DNS6_REDIRECT=0 previous4="" previous6=""
+    local chains4=0 chains6=0 routing4=0 routing6=0 route4=0 route6=0
+    local loopback4=0 loopback6=0 quic4=0 quic6=0 restore_ipv6=0
+    local DNS4_REDIRECT=0 DNS6_REDIRECT=0 previous4="" previous6=""
     if ! install_proxy_rules; then
         log Error "Proxy setup failed, rolling back partial rules"
-        remove_proxy_rules || log Error "Rollback incomplete"
+        if ! remove_proxy_rules; then
+            log Error "Rollback incomplete, saving remaining cleanup state"
+            save_runtime_config || log Error "Could not persist recovery state"
+        fi
         return 1
     fi
     log Info "Proxy setup completed"
 }
 
+# Only a missing chain is benign. Keep the original xtables exit status.
+probe_chain() {
+    local reason rc
+    if reason=$("$@" 2>&1 >/dev/null); then
+        echo 1
+        return 0
+    else
+        rc=$?
+    fi
+    case "$rc:$reason" in
+        1:*"Permission denied"*|1:*"Operation not permitted"*|1:*"xtables lock"*) ;;
+        1:*) echo 0; return 0 ;;
+    esac
+    log Error "Cannot query $* (rc=$rc)"
+    return 1
+}
+
 # Never source a previous mode into the caller, including on restart.
 stop_proxy() (
     snapshot="$CONFIG_DIR/runtime_tproxy.conf"
-    loopback=1
-    # Legacy snapshots did not record the previous forwarding values.
-    previous4=0
-    previous6=0
+    unset CHAINS4 CHAINS6 ROUTING4 ROUTING6 ROUTE4 ROUTE6 previous4 previous6
+    unset LOOPBACK4 LOOPBACK6 QUIC4 QUIC6 RESTORE_IPV6 DNS4_REDIRECT DNS6_REDIRECT
     if [ -f "$snapshot" ]; then
         log Info "Cleaning up runtime snapshot"
         # Older snapshots may only record the forced mode. Preserve the
         # caller's dry-run decision even if a legacy file includes DRY_RUN.
         requested_dry_run="$DRY_RUN"
-        unset USE_TPROXY CHAINS6 DNS6_REDIRECT
+        unset USE_TPROXY
         . "$snapshot" || exit 1
         DRY_RUN="$requested_dry_run"
         validate_config || exit 1
@@ -149,11 +166,22 @@ stop_proxy() (
             esac
         fi
         case "$USE_TPROXY" in 0|1) ;; *) exit 1 ;; esac
-        chains4=1
+        # Older snapshots only described a completed installation.
+        chains4="${CHAINS4:-1}"
         chains6="${CHAINS6:-$PROXY_IPV6}"
-        routing4=1
-        routing6="$PROXY_IPV6"
-        quic="$BLOCK_QUIC"
+        routing4="${ROUTING4:-$chains4}"
+        routing6="${ROUTING6:-$chains6}"
+        route4="${ROUTE4:-$routing4}"
+        route6="${ROUTE6:-$routing6}"
+        [ "$routing4" != 1 ] || previous4="${previous4-0}"
+        [ "$routing6" != 1 ] || previous6="${previous6-0}"
+        loopback4="${LOOPBACK4:-1}"
+        loopback6="${LOOPBACK6:-1}"
+        quic4="${QUIC4:-$BLOCK_QUIC}"
+        quic6="${QUIC6:-0}"
+        [ "$PROXY_IPV6" != 1 ] || quic6="${QUIC6:-$BLOCK_QUIC}"
+        restore_ipv6="${RESTORE_IPV6:-0}"
+        [ "$PROXY_IPV6" != -1 ] || restore_ipv6="${RESTORE_IPV6:-1}"
         if ! remove_proxy_rules; then
             log Error "Proxy cleanup failed, preserving runtime snapshot"
             exit 1
@@ -161,7 +189,12 @@ stop_proxy() (
         [ "$DRY_RUN" = 1 ] || rm -f "$snapshot" || exit 1
     else
         # Recover residual rules even if a prior service died before publishing.
-        quic="$BLOCK_QUIC"
+        loopback4=1
+        loopback6=1
+        quic4="$BLOCK_QUIC"
+        quic6=0
+        [ "$PROXY_IPV6" != 1 ] || quic6="$BLOCK_QUIC"
+        restore_ipv6=0
         for table in mangle nat; do
             chains4=0
             chains6=0
@@ -171,16 +204,23 @@ stop_proxy() (
                 chains4=1
                 chains6="$PROXY_IPV6"
             else
-                iptables -t "$table" -L PROXY_PREROUTING >/dev/null 2>&1 && chains4=1
-                ip6tables -t "$table" -L PROXY_PREROUTING6 >/dev/null 2>&1 && chains6=1
+                chains4=$(probe_chain iptables -t "$table" -L PROXY_PREROUTING) || exit 1
+                chains6=$(probe_chain ip6tables -t "$table" -L PROXY_PREROUTING6) || exit 1
                 [ "$chains4" = 1 ] || [ "$chains6" = 1 ] || continue
             fi
             USE_TPROXY=0
             [ "$table" = mangle ] && USE_TPROXY=1
             routing4="$chains4"
             routing6="$chains6"
+            route4="$chains4"
+            route6="$chains6"
+            [ "$chains4" != 1 ] || previous4=0
+            [ "$chains6" != 1 ] || previous6=0
             remove_proxy_rules || exit 1
         done
+        if [ -f "$CONFIG_DIR/ipv6_backup.conf" ]; then
+            manage_ipv6 restore || exit 1
+        fi
     fi
     log Info "Proxy cleanup completed"
 )
@@ -353,6 +393,10 @@ main() {
         log Info "Verbose mode: showing debug information"
     fi
 
+    # Stop selects the installed mode from the snapshot or probes both tables.
+    if [ "$MAIN_CMD" = stop ] && ! valid_proxy_mode "$PROXY_MODE"; then
+        PROXY_MODE="$DEFAULT_PROXY_MODE"
+    fi
     if ! validate_config; then
         log Error "Configuration validation failed"
         exit 1

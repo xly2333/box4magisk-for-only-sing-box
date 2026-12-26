@@ -108,7 +108,7 @@ After enabling `APP_PROXY_ENABLE=1`:
 
 #### Using Only the Core's Native TUN (No Transparent Proxy)
 
-Set `PROXY_MODE=core` or any value other than 0-2. Transparent proxy rules will not be loaded; only the core will be started (suitable for sing-box/clash/mihomo TUN inbound).
+Set `PROXY_MODE=3` for Core mode. The module removes old TPROXY and REDIRECT rules and leaves traffic handling to the core's eBPF or TUN inbound. Replace legacy text values with `3` before starting or restarting. Only `0`, `1`, `2` and `3` are valid.
 
 ### Manual Mode
 

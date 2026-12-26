@@ -200,10 +200,10 @@ setup_proxy_chain() {
         else
             $cmd -t "$table" -A "PROXY_PREROUTING$suffix" -m conntrack --ctstate NEW,RELATED -j CONNMARK --set-mark "$mark" || return 1
             # 【修复】：REDIRECT 模式同理加掩码
-            $cmd -t "$table" -A "PROXY_PREROUTING$suffix" -m connmark --mark "$mark/0xff" -j REDIRECT --to-ports "$PROXY_TCP_PORT" || return 1
+            $cmd -t "$table" -A "PROXY_PREROUTING$suffix" -p tcp -m connmark --mark "$mark/0xff" -j REDIRECT --to-ports "$PROXY_TCP_PORT" || return 1
 
             $cmd -t "$table" -A "PROXY_OUTPUT$suffix" -m conntrack --ctstate NEW,RELATED -j CONNMARK --set-mark "$mark" || return 1
-            $cmd -t "$table" -A "PROXY_OUTPUT$suffix" -m connmark --mark "$mark/0xff" -j REDIRECT --to-ports "$PROXY_TCP_PORT" || return 1
+            $cmd -t "$table" -A "PROXY_OUTPUT$suffix" -p tcp -m connmark --mark "$mark/0xff" -j REDIRECT --to-ports "$PROXY_TCP_PORT" || return 1
             log Info "REDIRECT mode rules added"
         fi
     else
@@ -213,8 +213,8 @@ setup_proxy_chain() {
             $cmd -t "$table" -A "PROXY_OUTPUT$suffix" -j MARK --set-mark "$mark" || return 1
             log Info "TPROXY mode rules added"
         else
-            $cmd -t "$table" -A "PROXY_PREROUTING$suffix" -j REDIRECT --to-ports "$PROXY_TCP_PORT" || return 1
-            $cmd -t "$table" -A "PROXY_OUTPUT$suffix" -j REDIRECT --to-ports "$PROXY_TCP_PORT" || return 1
+            $cmd -t "$table" -A "PROXY_PREROUTING$suffix" -p tcp -j REDIRECT --to-ports "$PROXY_TCP_PORT" || return 1
+            $cmd -t "$table" -A "PROXY_OUTPUT$suffix" -p tcp -j REDIRECT --to-ports "$PROXY_TCP_PORT" || return 1
             log Info "REDIRECT mode rules added"
         fi
     fi
@@ -272,8 +272,12 @@ setup_dns_hijack() {
                 log Warn "IPv6: Kernel does not support IPv6 NAT or REDIRECT, IPv6 DNS hijack skipped"
                 return 0
             fi
-            [ "$family" != 6 ] || DNS6_REDIRECT=1
             safe_chain_create "$family" "nat" "NAT_DNS_HIJACK$suffix" || return 1
+            if [ "$family" = 6 ]; then
+                DNS6_REDIRECT=1
+            else
+                DNS4_REDIRECT=1
+            fi
             $cmd -t nat -A "NAT_DNS_HIJACK$suffix" -p tcp --dport 53 -j REDIRECT --to-ports "$DNS_PORT" || return 1
             $cmd -t nat -A "NAT_DNS_HIJACK$suffix" -p udp --dport 53 -j REDIRECT --to-ports "$DNS_PORT" || return 1
 

@@ -152,7 +152,7 @@ check_tproxy_support() {
 
 # Unified command wrapper functions
 run_ipt_command() {
-    local cmd="$1"
+    local cmd="$1" rc
     shift
 
     log Debug "[EXEC] $cmd -w 100 $*"
@@ -160,8 +160,9 @@ run_ipt_command() {
     [ "$DRY_RUN" -eq 1 ] && return 0
 
     command "$cmd" -w 100 "$@" || {
+        rc=$?
         log Error "Failed: $cmd $*"
-        return 1
+        return "$rc"
     }
 }
 
@@ -199,53 +200,30 @@ ip6_route() {
 
 find_packages_uid() {
     [ $# -eq 0 ] && return 0
+    [ -r /data/system/packages.list ] || return 1
 
     awk -v tokens="$*" '
     BEGIN {
+        gsub(/[[:space:]]+/, " ", tokens)
         n = split(tokens, t_arr, " ")
         for (i = 1; i <= n; i++) {
-            t = t_arr[i]
-            if (t ~ /:/) {
-                split(t, parts, ":")
-                pfx = parts[1]; pkg = parts[2]
+            if (t_arr[i] ~ /:/) {
+                if (split(t_arr[i], parts, ":") != 2 || parts[1] !~ /^[0-9]+$/) exit 1
+                user[i] = parts[1]
+                pkg[i] = parts[2]
             } else {
-                pfx = 0; pkg = t
+                user[i] = 0
+                pkg[i] = t_arr[i]
             }
-            # Record that we want this package and store its prefix(es)
-            wanted[pkg] = 1
-            # Multiple prefixes might exist for the same package
-            pfxs[pkg] = (pkg in pfxs) ? pfxs[pkg] " " pfx : pfx
+            wanted[pkg[i]] = 1
         }
     }
-    ($1 in wanted) {
-        base_uid = ""
-        if ($2 ~ /^[0-9]+$/) base_uid = $2
-        else if ($(NF-1) ~ /^[0-9]+$/) base_uid = $(NF-1)
-
-        if (base_uid != "") {
-            m = split(pfxs[$1], p_arr, " ")
-            for (j = 1; j <= m; j++) {
-                # Store result keyed by package and prefix to preserve order later
-                res[$1, p_arr[j]] = (p_arr[j] * 100000 + base_uid)
-            }
-        }
-    }
+    ($1 in wanted) && $2 ~ /^[0-9]+$/ { base[$1] = $2 }
     END {
-        final_out = ""
         for (i = 1; i <= n; i++) {
-            t = t_arr[i]
-            if (t ~ /:/) {
-                split(t, parts, ":")
-                pfx = parts[1]; pkg = parts[2]
-            } else {
-                pfx = 0; pkg = t
-            }
-
-            if ((pkg, pfx) in res) {
-                final_out = (final_out == "") ? res[pkg, pfx] : final_out " " res[pkg, pfx]
-            }
+            if (!(pkg[i] in base)) exit 1
+            printf "%.0f\n", user[i] * 100000 + base[pkg[i]]
         }
-        print final_out
     }
     ' /data/system/packages.list
 }
@@ -259,6 +237,13 @@ safe_chain_create() {
     [ "$family" = "6" ] && cmd="ip6tables"
 
     $cmd -t "$table" -N "$chain" || return 1
+    # The first successful creation owns the family even if its flush fails.
+    case "$chain" in
+        PROXY_PREROUTING) chains4=1 ;;
+        PROXY_PREROUTING6) chains6=1 ;;
+        NAT_DNS_HIJACK) DNS4_REDIRECT=1 ;;
+        NAT_DNS_HIJACK6) DNS6_REDIRECT=1 ;;
+    esac
     $cmd -t "$table" -F "$chain"
 }
 

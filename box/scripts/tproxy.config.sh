@@ -254,34 +254,48 @@ save_runtime_config() {
     local runtime_file="$CONFIG_DIR/runtime_tproxy.conf"
     log Info "Saving runtime config to $runtime_file"
 
-    {
-        echo "# Runtime config slice for stop/cleanup only (generated at $(date))"
-        echo "CONFIG_DIR=\"$CONFIG_DIR\""
-        echo "CORE_USER_GROUP=\"$CORE_USER_GROUP\""
-        echo "PROXY_TCP_PORT=$PROXY_TCP_PORT"
-        echo "MOBILE_INTERFACE=\"$MOBILE_INTERFACE\""
-        echo "WIFI_INTERFACE=\"$WIFI_INTERFACE\""
-        echo "USB_INTERFACE=\"$USB_INTERFACE\""
-        echo "PROXY_MOBILE=$PROXY_MOBILE"
-        echo "PROXY_WIFI=$PROXY_WIFI"
-        echo "PROXY_USB=$PROXY_USB"
-        echo "PROXY_TCP=$PROXY_TCP"
-        echo "PROXY_UDP=$PROXY_UDP"
-        echo "PROXY_IPV6=$PROXY_IPV6"
-        echo "CHAINS6=$chains6"
-        echo "DNS6_REDIRECT=$DNS6_REDIRECT"
-        echo "previous4=$previous4"
-        echo "previous6=$previous6"
-        echo "PROXY_MODE=$PROXY_MODE"
-        echo "OTHER_PROXY_INTERFACES=\"$OTHER_PROXY_INTERFACES\""
-        echo "BYPASS_CN_IP=$BYPASS_CN_IP"
-        echo "BLOCK_QUIC=$BLOCK_QUIC"
-        echo "DNS_HIJACK_ENABLE=$DNS_HIJACK_ENABLE"
-        echo "TABLE_ID=$TABLE_ID"
-        echo "MARK_VALUE=$MARK_VALUE"
-        echo "MARK_VALUE6=$MARK_VALUE6"
-        echo "USE_TPROXY=$USE_TPROXY"
-    } > "$runtime_file.tmp.$$" && mv -f "$runtime_file.tmp.$$" "$runtime_file" && return 0
+    # One checked write, then rename in the same directory. Explicit zeroes
+    # distinguish partial rollback from a legacy full-install snapshot.
+    if cat > "$runtime_file.tmp.$$" <<EOF
+CORE_USER_GROUP="$CORE_USER_GROUP"
+PROXY_TCP_PORT=$PROXY_TCP_PORT
+MOBILE_INTERFACE="$MOBILE_INTERFACE"
+WIFI_INTERFACE="$WIFI_INTERFACE"
+USB_INTERFACE="$USB_INTERFACE"
+PROXY_MOBILE=$PROXY_MOBILE
+PROXY_WIFI=$PROXY_WIFI
+PROXY_USB=$PROXY_USB
+PROXY_TCP=$PROXY_TCP
+PROXY_UDP=$PROXY_UDP
+PROXY_IPV6=$PROXY_IPV6
+CHAINS4=$chains4
+CHAINS6=$chains6
+ROUTING4=$routing4
+ROUTING6=$routing6
+ROUTE4=$route4
+ROUTE6=$route6
+LOOPBACK4=$loopback4
+LOOPBACK6=$loopback6
+QUIC4=$quic4
+QUIC6=$quic6
+RESTORE_IPV6=$restore_ipv6
+DNS4_REDIRECT=$DNS4_REDIRECT
+DNS6_REDIRECT=$DNS6_REDIRECT
+previous4=$previous4
+previous6=$previous6
+PROXY_MODE=$PROXY_MODE
+OTHER_PROXY_INTERFACES="$OTHER_PROXY_INTERFACES"
+BYPASS_CN_IP=$BYPASS_CN_IP
+BLOCK_QUIC=$BLOCK_QUIC
+DNS_HIJACK_ENABLE=$DNS_HIJACK_ENABLE
+TABLE_ID=$TABLE_ID
+MARK_VALUE=$MARK_VALUE
+MARK_VALUE6=$MARK_VALUE6
+USE_TPROXY=$USE_TPROXY
+EOF
+    then
+        mv -f "$runtime_file.tmp.$$" "$runtime_file" && return 0
+    fi
     rm -f "$runtime_file.tmp.$$"
     log Error "Failed to publish runtime config"
     return 1
