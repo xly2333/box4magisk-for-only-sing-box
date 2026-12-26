@@ -13,61 +13,70 @@ fi
 
 if [ "$KSU" = true ] && [ "$KSU_VER_CODE" -lt 10683 ] ; then
   service_dir="/data/adb/ksu/service.d"
-else 
+else
   service_dir="/data/adb/service.d"
 fi
 
-if [ ! -d "$service_dir" ] ; then
-    mkdir -p $service_dir
-fi
+[ -n "$MODPATH" ] || abort "Error: missing module path"
+mkdir -p "$service_dir" || abort "Error: cannot prepare service directory"
 
-unzip -qo "${ZIPFILE}" -x 'META-INF/*' -d $MODPATH
+unzip -qo "${ZIPFILE}" -x 'META-INF/*' -d "$MODPATH" || abort "Error: module extraction failed"
 
-if [ -d /data/adb/box ] ; then
-  cp /data/adb/box/scripts/box.config /data/adb/box/scripts/box.config.bak
-  ui_print "- User configuration box.config has been backed up to box.config.bak"
-  if [ -f /data/adb/box/scripts/tproxy.conf ] ; then
-    cp -f /data/adb/box/scripts/tproxy.conf /data/adb/box/scripts/tproxy.conf.bak
-    cp -f $MODPATH/box/scripts/tproxy.conf /data/adb/box/scripts/tproxy.conf.default
-    cp -f /data/adb/box/scripts/tproxy.conf $MODPATH/box/scripts/tproxy.conf
+if [ -d /data/adb/box ]; then
+  live=/data/adb/box/scripts
+  incoming="$MODPATH/box/scripts"
+  mkdir -p "$live" || abort "Error: cannot prepare scripts directory"
+  if [ -f "$live/box.config" ]; then
+    cp -f "$live/box.config" "$live/box.config.bak" || abort "Error: box.config backup failed"
+    # Keep the last value at the first assignment so derived paths see the selected core.
+    # Preserve custom lines, then add defaults for newly introduced settings.
+    awk -F= '
+      FILENAME == ARGV[1] {
+        if (/^[a-zA-Z_][a-zA-Z0-9_]*=/) {
+          if ($1 in pos) { lines[pos[$1]] = $0; next }
+          pos[$1] = n + 1
+        }
+        lines[++n] = $0
+        next
+      }
+      /^[a-zA-Z_][a-zA-Z0-9_]*=/ && !($1 in pos) { lines[++n] = $0 }
+      END { for (i = 1; i <= n; i++) print lines[i] }
+    ' "$live/box.config.bak" "$incoming/box.config" > "$incoming/box.config.new" || abort "Error: box.config merge failed"
+    sh -n "$incoming/box.config.new" || abort "Error: invalid merged box.config"
+    mv -f "$incoming/box.config.new" "$incoming/box.config" || abort "Error: cannot stage box.config"
+    ui_print "- Preserved box.config settings (backup: box.config.bak)"
+  fi
+  if [ -f "$live/tproxy.conf" ]; then
+    cp -f "$live/tproxy.conf" "$live/tproxy.conf.bak" || abort "Error: tproxy.conf backup failed"
+    mv -f "$incoming/tproxy.conf" "$incoming/tproxy.conf.default" || abort "Error: cannot stage tproxy template"
     ui_print "- Preserved existing tproxy.conf (backup: tproxy.conf.bak, template: tproxy.conf.default)"
   fi
-
-  cat /data/adb/box/scripts/box.config >> $MODPATH/box/scripts/box.config
-  cp -f $MODPATH/box/scripts/* /data/adb/box/scripts/
-  ui_print "- User configuration box.config has been"
-  ui_print "- attached to the module box.config,"
-  ui_print "- please re-edit box.config"
-  ui_print "- after the update is complete."
-
-  awk '!x[$0]++' $MODPATH/box/scripts/box.config > /data/adb/box/scripts/box.config
-
-  rm -rf $MODPATH/box
+  cp -f "$incoming"/* "$live/" || abort "Error: script update failed"
+  rm -rf "$MODPATH/box"
 else
-  mv $MODPATH/box /data/adb/
+  mv "$MODPATH/box" /data/adb/ || abort "Error: box installation failed"
 fi
 
 if [ "$KSU" = true ] ; then
-  sed -i 's/name=box4magisk/name=box4KernelSU/g' $MODPATH/module.prop
+  sed -i 's/name=box4magisk/name=box4KernelSU/g' "$MODPATH/module.prop"
 fi
 
 if [ "$APATCH" = true ] ; then
-  sed -i 's/name=box4magisk/name=box4APatch/g' $MODPATH/module.prop
+  sed -i 's/name=box4magisk/name=box4APatch/g' "$MODPATH/module.prop"
 fi
 
-mkdir -p /data/adb/box/bin/
-mkdir -p /data/adb/box/run/
+mkdir -p /data/adb/box/bin/ /data/adb/box/run/ || abort "Error: cannot prepare runtime directories"
 
-mv -f $MODPATH/box4_service.sh $service_dir/
+mv -f "$MODPATH/box4_service.sh" "$service_dir/" || abort "Error: cannot install service"
 
-rm -f customize.sh
+rm -f "$MODPATH/customize.sh"
 
-set_perm_recursive $MODPATH 0 0 0755 0644
+set_perm_recursive "$MODPATH" 0 0 0755 0644
 set_perm_recursive /data/adb/box/ 0 0 0755 0644
 set_perm_recursive /data/adb/box/scripts/ 0 0 0755 0700
 set_perm_recursive /data/adb/box/bin/ 0 0 0755 0700
 
-set_perm $service_dir/box4_service.sh 0 0 0700
+set_perm "$service_dir/box4_service.sh" 0 0 0700
 
 # fix "set_perm_recursive /data/adb/box/scripts" not working on some phones.
 chmod ugo+x /data/adb/box/scripts/*

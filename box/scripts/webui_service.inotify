@@ -5,7 +5,7 @@ export PATH="/data/adb/magisk:/data/adb/ksu/bin:/data/adb/ap/bin:$PATH:/data/dat
 scripts=$(realpath "$0")
 scripts_dir=$(dirname "$scripts")
 
-source "${scripts_dir}/box.config"
+. "${scripts_dir}/box.config"
 
 service_path="${scripts_dir}/box.service"
 tproxy_path="${scripts_dir}/box.tproxy"
@@ -20,18 +20,30 @@ log_line() {
     printf '%s [Info]: %s\n' "$(date +"%Y-%m-%d %H:%M:%S")" "$1" >> "${run_path}/run.log"
 }
 
+start_proxy() {
+    local action="$1"
+    "${service_path}" "${action}" >> /dev/null 2>> "${run_path}/run.log" || return 1
+    if ! "${tproxy_path}" start >> /dev/null 2>> "${run_path}/run.log"; then
+        log_line "webui ${action} failed at box.tproxy start, rolling back box.service"
+        "${service_path}" stop >> /dev/null 2>> "${run_path}/run.log" || true
+        return 1
+    fi
+    return 0
+}
+
 process_request() {
     local request_path="$1"
     [ -f "${request_path}" ] || return 0
 
-    action="$(cat "${request_path}" 2>/dev/null | tr -d '\r\n')"
-    rm -f "${request_path}"
+    local action
+    action=$(cat "$request_path" 2>/dev/null) || return 0
+    [ -n "$action" ] || return 0
+    rm "$request_path" 2>/dev/null || return 0
 
     case "${action}" in
         start)
             log_line "webui queued service action: start"
-            "${service_path}" start >> /dev/null 2>> "${run_path}/run.log" \
-                && "${tproxy_path}" start >> /dev/null 2>> "${run_path}/run.log"
+            start_proxy start
             ;;
         stop)
             log_line "webui queued service action: stop"
@@ -41,8 +53,7 @@ process_request() {
         restart)
             log_line "webui queued service action: restart"
             "${tproxy_path}" stop >> /dev/null 2>> "${run_path}/run.log"
-            "${service_path}" restart >> /dev/null 2>> "${run_path}/run.log" \
-                && "${tproxy_path}" start >> /dev/null 2>> "${run_path}/run.log"
+            start_proxy restart
             ;;
         *)
             log_line "webui queued service action ignored: ${action:-unknown}"
@@ -51,12 +62,14 @@ process_request() {
 }
 
 handle_request() {
+    local result=0
     [ -d "${queue_dir}" ] || return 0
 
     for request_path in "${queue_dir}"/*.req; do
-        [ -e "${request_path}" ] || return 0
-        process_request "${request_path}"
+        [ -f "$request_path" ] || continue
+        process_request "$request_path" || result=1
     done
+    return "$result"
 }
 
 mkdir -p "${queue_dir}"

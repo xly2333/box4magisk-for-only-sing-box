@@ -1,5 +1,13 @@
 ## box4 更新日志
 
+### v5.2-core-r4
+- 开机等待解锁和包列表各有 120 秒上限。核心未就绪时返回失败并恢复私有 DNS，开机、模块启用、网络切换和 WebUI 启动代理失败时均回滚核心。
+- 停止前核对 PID 与可执行文件路径，先发 `SIGTERM`，最多等待 5 秒，仍属于原核心才发 `SIGKILL`。私有 DNS 同步恢复仅接受 `off`、`opportunistic`、`hostname`，写入失败保留原值供重试。
+- 网络事件并发加锁、回收失效锁，IPv4 和 IPv6 都先用 `-C` 查重。Core 模式跳过网络事件，切换时按快照或残余链所在表清理，保留一加 Android 16 原有守卫。
+- 新增 Tailscale IPv6 `fd7a:115c:a1e0::/48` 默认绕过，命令行 `--dry-run` 优先于配置中的 `DRY_RUN=0`。升级保留原 `tproxy.conf`，已有自定义列表的用户可对照 `tproxy.conf.default` 手动合并。
+- 修复升级后核心名称与可执行文件、PID 路径不一致的问题。备份失败时中止安装，私有 DNS 恢复失败时停止或重启命令返回非零。
+- WebUI 请求写完后再处理，补齐安装路径引号和旧版 KernelSU 启动脚本卸载清理。发布包校验值见同目录 `SHA256SUMS.txt`。
+
 ### v5.2-core-r3
 - 修复 `box.service` 空函数 POSIX 语法错误，合入脚本 `0755` 权限保护与 `sb-edit` 暂存二进制联动重启，收窄 3 天旧 `.log` 清理目录范围（不误扫 `backup-*` 与 `sbedit/`）
 - 修复 `box.service` `ping_fix()` IPv6 协议误写 `-p icmp`（改为 `icmpv6`），按 `ip6tables -t nat` 可用性门控且 `PROXY_MODE=3` 下跳过插入 `nat` 规则

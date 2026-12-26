@@ -16,7 +16,7 @@ ssid() {
 }
 
 connected() {
-    if [ -z "$(cat /data/misc/net/rt_tables | grep wlan)" ]; then
+    if [ ! -r "/data/misc/net/rt_tables" ] || [ -z "$(grep wlan /data/misc/net/rt_tables)" ]; then
         return 1
     fi
 }
@@ -30,21 +30,26 @@ status() {
 }
 
 getPort() {
-    printf "${clash_api_port}"
+    printf '%s' "${clash_api_port}"
 }
 
 getSecret() {
-    printf "${clash_api_secret}"
+    printf '%s' "${clash_api_secret}"
 }
 
 stop_core() {
-    ${scripts_dir}/box.tproxy stop >> /dev/null 2>> ${run_path}/run.log
-    ${scripts_dir}/box.service stop >> /dev/null 2>> ${run_path}/run.log
+    "${scripts_dir}/box.tproxy" stop >> /dev/null 2>> "${run_path}/run.log"
+    "${scripts_dir}/box.service" stop >> /dev/null 2>> "${run_path}/run.log"
 }
 
 start_core() {
-    ${scripts_dir}/box.service start >> /dev/null 2>> ${run_path}/run.log
-    ${scripts_dir}/box.tproxy start >> /dev/null 2>> ${run_path}/run.log
+    "${scripts_dir}/box.service" start >> /dev/null 2>> "${run_path}/run.log" || return 1
+    if ! "${scripts_dir}/box.tproxy" start >> /dev/null 2>> "${run_path}/run.log"; then
+        printf '%s [Error]: box.tproxy start failed, rolling back box.service\n' "$(date '+%Y-%m-%d %H:%M:%S')" >> "${run_path}/run.log"
+        "${scripts_dir}/box.service" stop >> /dev/null 2>> "${run_path}/run.log" || true
+        return 1
+    fi
+    return 0
 }
 
 setOutbound() {
@@ -57,10 +62,10 @@ setOutbound() {
     local secret
     secret=$(getSecret)
     if [ -n "${secret}" ]; then
-        curl -X PUT "127.0.0.1:$(getPort)/proxies/$1" -H "authorization: Bearer ${secret}" -H "Content-Type: application/json" -d '{"name": "'$2'"}'
+        curl -X PUT "127.0.0.1:$(getPort)/proxies/$1" -H "authorization: Bearer ${secret}" -H "Content-Type: application/json" -d '{"name": "'"$2"'"}'
         return
     fi
-    curl -X PUT "127.0.0.1:$(getPort)/proxies/$1" -H "Content-Type: application/json" -d '{"name": "'$2'"}'
+    curl -X PUT "127.0.0.1:$(getPort)/proxies/$1" -H "Content-Type: application/json" -d '{"name": "'"$2"'"}'
 }
 
 setMode() {
@@ -70,14 +75,14 @@ setMode() {
     local secret
     secret=$(getSecret)
     if [ -n "${secret}" ]; then
-        curl -X PATCH "127.0.0.1:$(getPort)/configs" -H "authorization: Bearer $(getSecret)" -H "Content-Type: application/json" -d '{"mode": "'$1'"}'
+        curl -X PATCH "127.0.0.1:$(getPort)/configs" -H "authorization: Bearer $(getSecret)" -H "Content-Type: application/json" -d '{"mode": "'"$1"'"}'
         return
     fi
-    curl -X PATCH "127.0.0.1:$(getPort)/configs" -H "Content-Type: application/json" -d '{"mode": "'$1'"}'
+    curl -X PATCH "127.0.0.1:$(getPort)/configs" -H "Content-Type: application/json" -d '{"mode": "'"$1"'"}'
 }
 
 getTarget() {
-    printf "%s" "$1" | tr ';' "\n" | awk -F ',' '/'"$2"'/{gsub(/.*'"$2"',/, "", $2); print $2}'
+    printf '%s\n' "$1" | tr ';' '\n' | awk -F ',' -v name="$2" '$1 == name { print $2; exit }'
 }
 
 getKeyValue() {
@@ -87,7 +92,7 @@ getKeyValue() {
     local key="${1}"
     local str
     read -r line
-    printf "$line" | grep -E -o '"'${key}'" *: *[0-9]*|"'${key}'" *: *"[^"]+"|"'${key}'" *: *true|"'${key}'" *: *false|"'${key}'" *: *null' | awk -F '(: ?)' '{gsub(/^"|"$/, "", $2); print $2}'
+    printf '%s' "$line" | grep -E -o '"'${key}'" *: *[0-9]*|"'${key}'" *: *"[^"]+"|"'${key}'" *: *true|"'${key}'" *: *false|"'${key}'" *: *null' | awk -F '(: ?)' '{gsub(/^"|"$/, "", $2); print $2}'
 }
 
 getNowOutbound() {

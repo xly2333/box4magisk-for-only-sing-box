@@ -1,17 +1,73 @@
 #!/system/bin/sh
 
-events=$1
+events="$1"
 scripts=$(realpath "$0")
 scripts_dir=$(dirname "${scripts}")
 
-source "${scripts_dir}/box.config"
-[ -f "${scripts_dir}/tproxy.conf" ] && source "${scripts_dir}/tproxy.conf"
+. "${scripts_dir}/box.config"
+[ -f "${scripts_dir}/tproxy.conf" ] && . "${scripts_dir}/tproxy.conf"
 
 export TZ=Asia/Shanghai
 
-if [ "${PROXY_MODE:-0}" = "3" ]; then
+if [ "$events" != w ] || [ "${PROXY_MODE:-0}" = 3 ]; then
     exit 0
 fi
+
+lock_dir="$run_path/.net_inotify.lock"
+lock_release() {
+    local owner
+    owner=$(cat "$lock_dir/owner" 2>/dev/null) || return 0
+    [ "$owner" = "$lock_owner" ] || return 0
+    rm -f "$lock_dir/owner"
+    rmdir "$lock_dir" 2>/dev/null || true
+}
+
+lock_acquire() {
+    local owner pid modified now
+    now=$(date +%s)
+    lock_owner="$$ $now"
+    if ! mkdir "$lock_dir" 2>/dev/null; then
+        owner=$(cat "$lock_dir/owner" 2>/dev/null)
+        pid=${owner%% *}
+        case "$pid" in
+            ''|0*|*[!0-9]*)
+                # Allow a new owner to finish publishing its PID.
+                modified=$(stat -c %Y "$lock_dir" 2>/dev/null) || return 1
+                [ $((now - modified)) -gt 30 ] || return 1
+                ;;
+            *)
+                # iptables -w can block for 100s. Never evict a live worker by age.
+                kill -0 "$pid" 2>/dev/null && return 1
+                ;;
+        esac
+        # Only one contender can replace the same stale owner.
+        if ! mkdir "$lock_dir/reclaim" 2>/dev/null; then
+            # A previous reclaimer may itself have died before publishing its PID.
+            modified=$(stat -c %Y "$lock_dir/reclaim" 2>/dev/null) || return 1
+            [ $((now - modified)) -gt 30 ] || return 1
+            rmdir "$lock_dir/reclaim" 2>/dev/null || return 1
+            mkdir "$lock_dir/reclaim" 2>/dev/null || return 1
+        fi
+        if [ "$(cat "$lock_dir/owner" 2>/dev/null)" != "$owner" ]; then
+            rmdir "$lock_dir/reclaim" 2>/dev/null
+            return 1
+        fi
+        if ! printf '%s\n' "$lock_owner" > "$lock_dir/owner"; then
+            rmdir "$lock_dir/reclaim"
+            return 1
+        fi
+        rmdir "$lock_dir/reclaim"
+    elif ! printf '%s\n' "$lock_owner" > "$lock_dir/owner"; then
+        rmdir "$lock_dir"
+        return 1
+    fi
+    trap 'lock_release' 0
+    trap 'exit 1' HUP INT TERM
+}
+
+mkdir -p "$run_path" || exit 1
+lock_acquire || exit 0
+
 if ! iptables -w 100 -t mangle -L BYPASS_IP >/dev/null 2>&1 && ! iptables -w 100 -t nat -L BYPASS_IP >/dev/null 2>&1; then
     exit 0
 fi
@@ -43,8 +99,5 @@ rules_add() {
     done
 }
 
-mkdir -p "${run_path}"
-
-if [ "$events" = "w" ]; then
-    rules_add
-fi
+rules_add
+exit 0
